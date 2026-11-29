@@ -200,7 +200,7 @@ async function fetchSessionInitOnce(
   }
 
   const initTimeoutMs = isConstrainedClient()
-    ? Math.max(SESSION_INIT_TIMEOUT_MS, 18000)
+    ? Math.max(SESSION_INIT_TIMEOUT_MS, 22000)
     : SESSION_INIT_TIMEOUT_MS;
   const timer = setTimeout(() => controller.abort(), initTimeoutMs);
   try {
@@ -304,10 +304,10 @@ function isRealTurnstileKey(k: string): boolean {
 
 const KEY_OR_DOMAIN_ERROR_CODES = new Set(['110100', '110110', '110200', '400020']);
 
-function getProgressiveBackoffMs(attempt: number): number {
-  const schedule = [300, 800, 1600, 2500];
+function getProgressiveBackoffMs(attempt: number, constrained = false): number {
+  const schedule = constrained ? [1000, 2400, 4800, 7000] : [400, 1000, 2000, 3200];
   const base = schedule[Math.min(Math.max(0, attempt - 1), schedule.length - 1)];
-  return base + Math.floor(Math.random() * 120);
+  return base + Math.floor(Math.random() * 150);
 }
 
 export function useTurnstileVerification({
@@ -588,7 +588,7 @@ export function useTurnstileVerification({
           clearTimers();
           if (retryCountRef.current < SESSION_RETRY_MAX) {
             retryCountRef.current += 1;
-            scheduleSafeRetry(getProgressiveBackoffMs(retryCountRef.current));
+            scheduleSafeRetry(getProgressiveBackoffMs(retryCountRef.current, constrained));
             return;
           }
           const hasTouch =
@@ -603,9 +603,18 @@ export function useTurnstileVerification({
         }
 
         if (!initOutcome.ok || !initOutcome.nonce) {
+          // If the phone briefly lost cellular/Wi-Fi signal, pause without burning retries;
+          // the browser `online` listener will immediately resume when connectivity returns.
+          if (
+            initOutcome.status === 0 &&
+            typeof navigator !== 'undefined' &&
+            navigator.onLine === false
+          ) {
+            return;
+          }
           if (retryCountRef.current < SESSION_RETRY_MAX) {
             retryCountRef.current += 1;
-            scheduleSafeRetry(getProgressiveBackoffMs(retryCountRef.current));
+            scheduleSafeRetry(getProgressiveBackoffMs(retryCountRef.current, constrained));
           } else {
             clearTimers();
             setUiTimeoutExceeded(true);
@@ -737,7 +746,7 @@ export function useTurnstileVerification({
 
             if (retryCountRef.current < SESSION_RETRY_MAX) {
               retryCountRef.current += 1;
-              scheduleSafeRetry(getProgressiveBackoffMs(retryCountRef.current));
+              scheduleSafeRetry(getProgressiveBackoffMs(retryCountRef.current, constrained));
             } else {
               removeWidget();
               setUiTimeoutExceeded(true);
@@ -829,9 +838,12 @@ export function useTurnstileVerification({
         renderTurnstileWidget();
       } catch {
         if (!isStale()) {
+          if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+            return;
+          }
           if (retryCountRef.current < SESSION_RETRY_MAX) {
             retryCountRef.current += 1;
-            scheduleSafeRetry(getProgressiveBackoffMs(retryCountRef.current));
+            scheduleSafeRetry(getProgressiveBackoffMs(retryCountRef.current, constrained));
           } else {
             clearTimers();
             setUiTimeoutExceeded(true);
@@ -908,7 +920,12 @@ export function useTurnstileVerification({
         return;
       }
       // Mobile device just regained cellular/Wi-Fi signal — recover immediately instead of staying stalled
-      if (uiTimeoutExceededRef.current || !window.turnstile || !nonceRef.current) {
+      if (
+        uiTimeoutExceededRef.current ||
+        !window.turnstile ||
+        !nonceRef.current ||
+        !widgetIdRef.current
+      ) {
         retryCountRef.current = 0;
         void startSessionFlow(true, !window.turnstile);
       }

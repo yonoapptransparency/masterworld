@@ -1,5 +1,6 @@
 import { getField, optimizeImageUrl, cleanFaqQuestion } from '../utils';
 import { escapeHtml, sanitizeHtml } from './common';
+import { isAppComingSoon, normalizeBannerLink } from '../../lib/utilsPublic';
 
 export function renderCategoryTabs(settings: any, activeTabLabel: string = 'All Apps'): string {
   const rawCategories = Array.isArray(settings?.categories) && settings.categories.length > 0
@@ -103,10 +104,7 @@ export function renderAppListRow(app: any, i: number, hasBanner: boolean = false
   const isNew = app.is_new === true || (app.is_new && app.is_new.booleanValue === true);
   const isHot = app.is_hot === true || (app.is_hot && app.is_hot.booleanValue === true);
   const isVerified = getField(app, 'safety_status', 'Verified') === 'Verified';
-  const isComingSoonFlag = app.is_coming_soon === true || (app.is_coming_soon && app.is_coming_soon.booleanValue === true);
-  const isActuallyComingSoon = Boolean(
-    isComingSoonFlag && (!app.publish_date || new Date(app.publish_date).getTime() > Date.now())
-  );
+  const isActuallyComingSoon = isAppComingSoon(app);
   const isEagerItem = i < 4;
   const imgPriorityAttr = i === 0 && !hasBanner
     ? 'loading="eager" fetchpriority="high"'
@@ -194,7 +192,7 @@ export function renderHome(apps: any[], settings: any, _news: any[], _videos: an
   if (newApps.length > 0) {
     newAdditionsHtml = `
       <aside data-nosnippet class="px-0">
-        <h2 class="text-base xxs:text-lg xs:text-xl font-bold mb-2.5 xs:mb-4 mt-3 xs:mt-6 text-zinc-900 dark:text-zinc-100 flex items-center px-0">
+        <h2 class="text-base xxs:text-lg xs:text-xl font-bold ${hasBanner ? 'mt-1.5 xs:mt-2.5 mb-2 xs:mb-3' : 'mt-3 xs:mt-5 mb-2.5 xs:mb-4'} text-zinc-900 dark:text-zinc-100 flex items-center px-0">
           New Additions <svg width="20" height="20" class="w-4 h-4 xs:w-5 xs:h-5 text-blue-500 fill-blue-500/20 ml-1.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.85 8.62a4 4 0 0 1 4.78-4.77 4 4 0 0 1 6.74 0 4 4 0 0 1 4.78 4.78 4 4 0 0 1 0 6.74 4 4 0 0 1-4.77 4.78 4 4 0 0 1-6.75 0 4 4 0 0 1-4.78-4.77 4 4 0 0 1 0-6.76Z"/><path d="m9 12 2 2 4-4"/></svg>
         </h2>
         <div class="flex overflow-x-auto gap-2 xxs:gap-2.5 xs:gap-3.5 sm:gap-4 px-2 xxs:px-3 xs:px-4 sm:px-1 pt-1.5 pb-2 mb-2 scrollbar-none snap-x snap-mandatory scroll-smooth -mx-2 xxs:-mx-3 xs:-mx-4 sm:-mx-0 [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]">
@@ -231,38 +229,38 @@ export function renderHome(apps: any[], settings: any, _news: any[], _videos: an
   let featuredBannerHtml = '';
   if (hasBanner) {
     const rawBannerImg = bannerItems[0]?.image_url || bannerItems[0]?.image || '';
-    const bannerSrc = optimizeImageUrl(rawBannerImg, 600);
-    const bannerSrcSet = rawBannerImg ? `${escapeHtml(optimizeImageUrl(rawBannerImg, 400))} 400w, ${escapeHtml(optimizeImageUrl(rawBannerImg, 600))} 600w, ${escapeHtml(optimizeImageUrl(rawBannerImg, 800))} 800w` : '';
-    const bannerTitle = bannerItems[0]?.title || '';
-    const bannerSubtitle = bannerItems[0]?.subtitle || '';
+    const bannerSrc = optimizeImageUrl(rawBannerImg, 900);
+    const bannerSrcSet = rawBannerImg ? `${escapeHtml(optimizeImageUrl(rawBannerImg, 480))} 480w, ${escapeHtml(optimizeImageUrl(rawBannerImg, 800))} 800w, ${escapeHtml(optimizeImageUrl(rawBannerImg, 1200))} 1200w` : '';
+    const bannerTitle = String(bannerItems[0]?.title || '').trim();
+    const bannerSubtitle = String(bannerItems[0]?.subtitle || '').trim();
+    const hasMetaText = Boolean(bannerTitle || bannerSubtitle);
+    const { href: resolvedBannerHref } = normalizeBannerLink(bannerItems[0]?.link);
     const dotsHtml = bannerItems.length > 1 ? `
-      <div class="absolute bottom-1.5 left-0 right-0 flex justify-center gap-1.5 py-1 z-10">
+      <div class="absolute bottom-1.5 right-2 sm:bottom-2.5 sm:right-6 flex items-center gap-1 bg-black/45 backdrop-blur-xs border border-white/15 rounded-full px-1.5 py-1 z-10">
         ${bannerItems.map((_: any, dotIdx: number) => `
-          <button type="button" class="group/dot focus:outline-none cursor-pointer py-1" aria-label="Go to slide ${dotIdx + 1}">
-            <div class="h-1.5 rounded-full transition-all duration-300 ${dotIdx === 0 ? 'w-[18px] bg-white' : 'w-[6px] bg-white/40 group-hover/dot:bg-white/60'}"></div>
+          <button type="button" class="group/dot focus:outline-none cursor-pointer p-0.5" aria-label="Go to slide ${dotIdx + 1}">
+            <div class="h-1.5 rounded-full transition-all duration-300 ${dotIdx === 0 ? 'w-[14px] bg-white' : 'w-[5px] bg-white/45 group-hover/dot:bg-white/75'}"></div>
           </button>
         `).join('')}
       </div>
     ` : '';
 
     featuredBannerHtml = `
-      <div class="w-full relative px-0 sm:px-4 max-w-4xl mx-auto mb-5 group/carousel select-none">
-        <div class="w-full overflow-hidden rounded-2xl sm:rounded-[20px] shadow-sm sm:border border-zinc-100 dark:border-zinc-800/80 bg-zinc-50 dark:bg-zinc-950/40 relative h-[110px] xxs:h-[120px] xs:h-[135px] sm:h-[160px] md:h-[185px]">
+      <div class="w-full relative px-0 sm:px-4 max-w-4xl mx-auto mt-1 mb-1.5 xs:mb-2 sm:mb-2.5 group/carousel select-none">
+        <div class="w-full overflow-hidden rounded-2xl sm:rounded-[20px] shadow-md sm:border border-zinc-200/70 dark:border-zinc-800/80 bg-zinc-900/10 dark:bg-zinc-950/60 relative aspect-[16/7] max-h-[340px]">
           <div class="flex h-full w-full">
-            <a href="${escapeHtml(bannerItems[0]?.link || '/')}" class="h-full w-full block flex-shrink-0">
+            <a href="${escapeHtml(resolvedBannerHref)}" class="h-full w-full block flex-shrink-0">
               <div class="w-full h-full relative overflow-hidden select-none pointer-events-none">
-                <img src="${escapeHtml(bannerSrc)}" ${bannerSrcSet ? `srcset="${bannerSrcSet}" sizes="(max-width: 640px) 100vw, 800px"` : ''} alt="${escapeHtml(bannerTitle || 'Featured banner')}" width="800" height="400" loading="eager" fetchpriority="high" decoding="async" class="absolute inset-0 w-full h-full object-cover pointer-events-none"/>
-                <div class="absolute inset-0 bg-gradient-to-t from-black/85 via-black/35 to-transparent pt-10 pb-3 px-4 sm:px-6 flex flex-col justify-end"></div>
-                <div class="absolute inset-x-0 bottom-0 p-4 sm:p-5 flex flex-col justify-end">
-                  <div class="flex items-center gap-1.5 mb-1 bg-black/40 px-2 py-0.5 rounded-full border border-white/10 w-fit">
-                    <svg width="12" height="12" class="w-3 h-3 text-yellow-400 fill-yellow-400" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/><path d="M20 3v4"/><path d="M22 5h-4"/><path d="M4 17v2"/><path d="M5 18H3"/></svg>
-                    <span class="text-white text-[9px] font-bold uppercase tracking-wider">Featured App</span>
+                <img src="${escapeHtml(bannerSrc)}" ${bannerSrcSet ? `srcset="${bannerSrcSet}" sizes="(max-width: 640px) 100vw, 864px"` : ''} alt="${escapeHtml(bannerTitle || 'Featured banner')}" width="1200" height="525" loading="eager" fetchpriority="high" decoding="async" class="absolute inset-0 w-full h-full object-cover object-center pointer-events-none"/>
+                ${hasMetaText ? `
+                  <div class="absolute bottom-1.5 left-1.5 sm:bottom-2.5 sm:left-2.5 z-10 max-w-[58%] sm:max-w-[44%] bg-black/55 backdrop-blur-xs border border-white/15 rounded-lg px-2 py-1 sm:px-2.5 sm:py-1.5 shadow-sm">
+                    <div class="flex items-center gap-1 min-w-0">
+                      <svg width="12" height="12" class="w-2.5 h-2.5 sm:w-3 sm:h-3 text-amber-300 fill-amber-300 shrink-0" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/><path d="M20 3v4"/><path d="M22 5h-4"/><path d="M4 17v2"/><path d="M5 18H3"/></svg>
+                      ${bannerTitle ? `<h3 class="text-white text-[9.5px] xs:text-[10.5px] sm:text-xs font-extrabold tracking-tight leading-tight truncate text-left">${escapeHtml(bannerTitle)}</h3>` : ''}
+                    </div>
+                    ${bannerSubtitle ? `<p class="text-white/90 text-[7.5px] xs:text-[8.5px] sm:text-[10px] font-medium leading-tight truncate text-left mt-0.5">${escapeHtml(bannerSubtitle)}</p>` : ''}
                   </div>
-                  <div>
-                    <h3 class="text-white text-base sm:text-lg md:text-xl font-black tracking-tight leading-none mb-1 text-left">${escapeHtml(bannerTitle)}</h3>
-                    <p class="text-white/80 text-[11px] sm:text-xs font-semibold leading-tight line-clamp-1 text-left">${escapeHtml(bannerSubtitle)}</p>
-                  </div>
-                </div>
+                ` : ''}
               </div>
             </a>
           </div>

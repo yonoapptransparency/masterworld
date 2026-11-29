@@ -3,7 +3,7 @@ import fs from 'fs';
 import path from 'path';
 import zlib from 'zlib';
 import { safeEncrypt, safeDecrypt, getAesSecret } from '../../lib/secureVault';
-import { fetchStoreData, clearSeoCache } from '../../seoHelper';
+import { fetchStoreData, clearSeoCache, primeSeoCache } from '../../seoHelper';
 import { compileCanonicalApp, compileCanonicalNews, generateStaticDataFileCode, sanitizePublicSettings, generateSecureVaultFile } from '../../lib/githubSync';
 import { generateAllSitemaps, generateRobotsTxt, buildEdgeRouteManifest } from '../../lib/sitemapGenerator';
 import { cleanSettingsMetaTitles } from '../../lib/seoUtils';
@@ -120,7 +120,7 @@ function getMergedData(forceReloadFromDisk = false) {
   return cachedMergedData;
 }
 
-function flushMergedDataToDisk(data: any) {
+function buildServerBackupPayload(data: any) {
   const canonicalNews = Array.isArray(data.news)
     ? data.news.map((item: any) => compileCanonicalNews(item))
     : [];
@@ -142,6 +142,12 @@ function flushMergedDataToDisk(data: any) {
     reviews: Array.isArray(data.reviews) ? data.reviews : []
   };
 
+  return { serverBackupPayload, canonicalNews, updatedSettings };
+}
+
+function flushMergedDataToDisk(data: any, prebuilt?: { serverBackupPayload: any; canonicalNews: any[]; updatedSettings: any }) {
+  const { serverBackupPayload, canonicalNews, updatedSettings } = prebuilt || buildServerBackupPayload(data);
+
   const publicApps = Array.isArray(data.apps)
     ? data.apps
         .filter((app: any) => app && app.sync_to_public !== false)
@@ -159,10 +165,12 @@ function flushMergedDataToDisk(data: any) {
     reviews: Array.isArray(data.reviews) ? data.reviews : []
   };
 
-  try {
-    writeFileAtomic(publicBackupPath, JSON.stringify(serverBackupPayload));
-  } catch (e) {
-    console.error('[adminVaultRoutes] Failed to write public_backup.json:', e);
+  if (!prebuilt) {
+    try {
+      writeFileAtomic(publicBackupPath, JSON.stringify(serverBackupPayload));
+    } catch (e) {
+      console.error('[adminVaultRoutes] Failed to write public_backup.json:', e);
+    }
   }
   try {
     writeFileAtomic(staticJsonPath, JSON.stringify(publicStaticPayload));
@@ -224,14 +232,23 @@ function flushMergedDataToDisk(data: any) {
 
 function writeMergedData(data: any, options?: { background?: boolean }) {
   cachedMergedData = data;
-  clearSeoCache();
+  const built = buildServerBackupPayload(data);
+
+  // Immediately persist public_backup.json and prime in-memory SSR/API cache before HTTP 200 returns
+  // so subsequent homepage/app refreshes never hit a stale disk file or lagging Firestore read.
+  try {
+    writeFileAtomic(publicBackupPath, JSON.stringify(built.serverBackupPayload));
+  } catch (e) {
+    console.error('[adminVaultRoutes] Failed to write public_backup.json synchronously:', e);
+  }
+  primeSeoCache(built.serverBackupPayload);
 
   if (options?.background) {
     if (backgroundFlushTimer) clearTimeout(backgroundFlushTimer);
     backgroundFlushTimer = setTimeout(() => {
       backgroundFlushTimer = null;
       try {
-        flushMergedDataToDisk(cachedMergedData || data);
+        flushMergedDataToDisk(cachedMergedData || data, built);
       } catch (err) {
         console.error('[adminVaultRoutes] Background flush error:', err);
       }
@@ -243,7 +260,7 @@ function writeMergedData(data: any, options?: { background?: boolean }) {
     clearTimeout(backgroundFlushTimer);
     backgroundFlushTimer = null;
   }
-  flushMergedDataToDisk(data);
+  flushMergedDataToDisk(data, built);
 }
 
 adminVaultRouter.get('/api/v1/admin/data', async (req, res) => {

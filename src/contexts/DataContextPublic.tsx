@@ -361,20 +361,15 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   // Fetch from server backup endpoint with fast memory caching & in-flight deduplication
-  const fetchBackupData = useCallback(async (silent = false) => {
-    if (backupInFlightRef.current) return backupInFlightRef.current;
+  const fetchBackupData = useCallback(async (silent = false, forceNoCache = false) => {
+    if (!forceNoCache && backupInFlightRef.current) return backupInFlightRef.current;
     const task = (async () => {
       try {
         if (!silent && appsLengthRef.current === 0) setLoading(true);
-        if (appsLengthRef.current < 50) {
-          loadFullStaticDataset().then(full => {
-            if (full?.apps && full.apps.length > 0) {
-              setApps(prev => (prev.length >= 50 ? prev : mergeUniqueApps(prev, full.apps)));
-            }
-          }).catch(() => {});
-        }
-        const res = await fetch('/api/v1/public/backup-data', {
-          headers: { 'Accept': 'application/json' }
+        const url = forceNoCache ? `/api/v1/public/backup-data?t=${Date.now()}` : '/api/v1/public/backup-data';
+        const res = await fetch(url, {
+          headers: { 'Accept': 'application/json' },
+          ...(forceNoCache ? { cache: 'no-store' as RequestCache } : {})
         });
         if (res.ok) {
           const backup = await res.json();
@@ -389,7 +384,21 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
                 if (prev.length === backup.apps.length) {
                   const prevHasNewerOrEqual = prev.every((p, idx) => {
                     const b = backup.apps[idx];
-                    return b && p.slug === b.slug && p.seo_title === b.seo_title && p.updated_at === b.updated_at && Boolean(p.description_html) === Boolean(b.description_html);
+                    return (
+                      b &&
+                      p.slug === b.slug &&
+                      p.name === b.name &&
+                      p.seo_title === b.seo_title &&
+                      p.updated_at === b.updated_at &&
+                      Boolean(p.is_coming_soon) === Boolean(b.is_coming_soon) &&
+                      (p.publish_date || '') === (b.publish_date || '') &&
+                      Boolean(p.is_new) === Boolean(b.is_new) &&
+                      Boolean(p.is_hot) === Boolean(b.is_hot) &&
+                      p.serial_number === b.serial_number &&
+                      p.rating === b.rating &&
+                      p.safety_status === b.safety_status &&
+                      Boolean(p.description_html) === Boolean(b.description_html)
+                    );
                   });
                   if (prevHasNewerOrEqual) return prev;
                 }
@@ -424,6 +433,13 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
             }
             setLoadedFromServer(true);
           }
+        } else {
+          // Non-OK backup API response; fall back to static dataset for guaranteed catalog availability
+          loadFullStaticDataset().then(full => {
+            if (full?.apps && full.apps.length > 0) {
+              setApps(prev => mergeUniqueApps(prev, full.apps));
+            }
+          }).catch(() => {});
         }
       } catch (e) {
         console.warn("Public backup data fetch failed, falling back to static dataset:", e);
@@ -443,7 +459,8 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   useEffect(() => {
-    // Only fetch full catalog backup data on catalog routes or non-gateway routes when SSR cache was completely absent
+    // Only fetch full catalog backup data on catalog routes or non-gateway routes when SSR cache was completely absent,
+    // OR immediately after an Admin edit / Admin -> Public mode switch to guarantee zero drift.
     const p = typeof window !== 'undefined' ? window.location.pathname.toLowerCase().replace(/\/+$/, '') || '/' : '';
     const isGateway =
       p.startsWith('/moreinfo/') ||
@@ -453,25 +470,30 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       p.startsWith('/download/');
     if (isGateway) return;
 
+    let hasRecentAdminMutation = false;
+    if (typeof window !== 'undefined') {
+      const winTs = Number((window as any).__rdAdminMutatedAt || 0);
+      let sessTs = 0;
+      try {
+        sessTs = Number(sessionStorage.getItem('rd_admin_mutated_at') || 0);
+      } catch (_) {}
+      const latestMutation = Math.max(winTs, sessTs);
+      if (latestMutation > 0 && Date.now() - latestMutation < 10 * 60 * 1000) {
+        hasRecentAdminMutation = true;
+      }
+    }
+
     const isCatalog = p === '/' || p === '/new-apps' || p.startsWith('/categories') || p.startsWith('/category') || p.startsWith('/safety');
-    if (isCatalog && appsLengthRef.current < 50) {
-      loadFullStaticDataset().then(full => {
-        if (full?.apps && full.apps.length > 0) {
-          setApps(prev => mergeUniqueApps(prev, full.apps));
-        }
-      }).catch(() => {});
+    if (hasRecentAdminMutation) {
+      fetchBackupData(true, true);
+    } else if (isCatalog && appsLengthRef.current < 50) {
       fetchBackupData(false);
     } else if (!initialCache && appsLengthRef.current === 0) {
-      loadFullStaticDataset().then(full => {
-        if (full?.apps && full.apps.length > 0) {
-          setApps(prev => mergeUniqueApps(prev, full.apps));
-        }
-      }).catch(() => {});
       fetchBackupData(true);
     }
   }, [fetchBackupData, initialCache]);
 
-  // Ensure full catalog is loaded if user navigates to catalog listing routes or opens search
+  // Ensure full catalog is loaded if user navigates to catalog listing routes, opens search, or receives live catalog update
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const checkCatalogRoute = () => {
@@ -483,19 +505,19 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
     const handleSearchOpen = () => {
       if (appsLengthRef.current < 50) {
-        loadFullStaticDataset().then(full => {
-          if (full?.apps && full.apps.length > 0) {
-            setApps(prev => mergeUniqueApps(prev, full.apps));
-          }
-        }).catch(() => {});
         fetchBackupData(true);
       }
     };
+    const handleCatalogUpdated = () => {
+      fetchBackupData(true, true);
+    };
     window.addEventListener('popstate', checkCatalogRoute);
     window.addEventListener('open-search-modal', handleSearchOpen);
+    window.addEventListener('rd-catalog-updated', handleCatalogUpdated);
     return () => {
       window.removeEventListener('popstate', checkCatalogRoute);
       window.removeEventListener('open-search-modal', handleSearchOpen);
+      window.removeEventListener('rd-catalog-updated', handleCatalogUpdated);
     };
   }, [fetchBackupData]);
 
@@ -526,7 +548,15 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           existing.description_html === updatedApp.description_html &&
           existing.features_html === updatedApp.features_html &&
           existing.updated_at === updatedApp.updated_at &&
-          existing.version === updatedApp.version
+          existing.version === updatedApp.version &&
+          Boolean(existing.is_coming_soon) === Boolean(updatedApp.is_coming_soon) &&
+          (existing.publish_date || '') === (updatedApp.publish_date || '') &&
+          Boolean(existing.is_new) === Boolean(updatedApp.is_new) &&
+          Boolean(existing.is_hot) === Boolean(updatedApp.is_hot) &&
+          existing.name === updatedApp.name &&
+          existing.category === updatedApp.category &&
+          existing.rating === updatedApp.rating &&
+          existing.safety_status === updatedApp.safety_status
         ) {
           return prevApps;
         }

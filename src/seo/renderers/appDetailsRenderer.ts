@@ -3,6 +3,7 @@ import { resolveAppSlug } from '../../lib/slugResolver';
 import communityCatalogStats from '../../lib/communityCatalogStats.json';
 import { formatReviewDate } from '../../lib/communityFirebase';
 import { escapeHtml, sanitizeHtml } from './common';
+import { isAppComingSoon, getComingSoonRemainingMs, formatCountdownParts } from '../../lib/utilsPublic';
 
 const AVATAR_COLORS = [
   'bg-emerald-500 text-emerald-100',
@@ -704,20 +705,33 @@ export function renderAppDetails(slug: string, apps: any[], _settings: any, samp
         <!-- 2.3 AppActionButtons -->
         <div class="flex flex-col sm:flex-row w-full justify-center items-center gap-1.5 xxs:gap-2 xs:gap-3 select-none mb-3 sm:mb-5 px-1 xs:px-2 sm:px-4 md:px-6">
           <div class="w-full sm:flex-1 transition-transform duration-150">
-            <div class="w-full flex flex-col items-center gap-1.5">
-              ${Boolean(app.is_coming_soon && (!app.publish_date || new Date(app.publish_date).getTime() > Date.now())) ? `
-                <button type="button" disabled class="w-full bg-zinc-100 dark:bg-zinc-800/80 text-zinc-600 dark:text-zinc-300 font-bold py-2 xxs:py-2.5 px-3 xxs:px-4 rounded-xl flex flex-col items-center justify-center gap-0.5 text-[11px] xxs:text-xs xs:text-sm border border-zinc-200 dark:border-zinc-700 h-[38px] xxs:h-[40px] xs:h-[44px] cursor-not-allowed opacity-80">
-                  <span>Coming Soon</span>
-                </button>
-              ` : `
-                <button type="button" class="w-full premium-action-btn premium-action-btn-blowing cursor-pointer text-white !text-white font-bold py-2 xxs:py-2.5 px-3 xxs:px-4 xs:px-5 rounded-xl flex flex-col items-center justify-center gap-0.5 transition-all text-[11px] xxs:text-xs xs:text-sm shadow-md h-[38px] xxs:h-[40px] xs:h-[44px]">
-                  <span class="flex items-center gap-1.5 font-bold text-white !text-white">
-                    <span>Download</span>
-                    <svg width="16" height="16" class="w-3.5 h-3.5 xs:w-4 xs:h-4 text-white !text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M14 5l7 7m0 0l-7 7m7-7H3"></path></svg>
-                  </span>
-                </button>
-              `}
-            </div>
+            ${(() => {
+              const ssrComingSoon = isAppComingSoon(app);
+              const ssrRemaining = ssrComingSoon ? getComingSoonRemainingMs(app) : null;
+              if (ssrComingSoon) {
+                const timerHtml = ssrRemaining !== null && ssrRemaining > 0
+                  ? `<div class="mt-2 flex gap-1 justify-center">${formatCountdownParts(ssrRemaining).map((unit) => `<div class="flex flex-col items-center bg-zinc-100 dark:bg-zinc-800 rounded px-1.5 py-1 border border-black/5 dark:border-white/5"><span class="text-[10px] xxs:text-xs font-mono font-bold text-zinc-800 dark:text-zinc-200">${unit.value}</span><span class="text-[7px] xxs:text-[8px] uppercase tracking-widest text-zinc-500">${unit.label}</span></div>`).join('')}</div>`
+                  : '';
+                return `
+                  <div class="flex flex-col items-center">
+                    <button type="button" disabled class="w-full bg-amber-500/10 text-amber-600 dark:text-amber-500 border border-amber-500/20 font-bold py-2 xxs:py-2.5 px-3 xxs:px-4 xs:px-5 rounded-xl flex items-center justify-center gap-1.5 cursor-not-allowed text-[11px] xxs:text-xs xs:text-sm shadow-sm h-[38px] xxs:h-[40px] xs:h-[44px]">
+                      Coming Soon
+                    </button>
+                    ${timerHtml}
+                  </div>
+                `;
+              }
+              return `
+                <div class="w-full flex flex-col items-center gap-1.5">
+                  <button type="button" class="w-full premium-action-btn premium-action-btn-blowing cursor-pointer text-white !text-white font-bold py-2 xxs:py-2.5 px-3 xxs:px-4 xs:px-5 rounded-xl flex flex-col items-center justify-center gap-0.5 transition-all text-[11px] xxs:text-xs xs:text-sm shadow-md h-[38px] xxs:h-[40px] xs:h-[44px]">
+                    <span class="flex items-center gap-1.5 font-bold text-white !text-white">
+                      <span>Download</span>
+                      <svg width="16" height="16" class="w-3.5 h-3.5 xs:w-4 xs:h-4 text-white !text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M14 5l7 7m0 0l-7 7m7-7H3"></path></svg>
+                    </span>
+                  </button>
+                </div>
+              `;
+            })()}
           </div>
           <div class="flex w-full gap-1.5 xxs:gap-2 xs:gap-3 sm:w-auto shrink-0">
             <div class="flex-1 sm:w-auto sm:min-w-[100px] xxs:sm:min-w-[120px] sm:max-w-[150px]">

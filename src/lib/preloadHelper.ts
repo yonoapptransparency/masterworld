@@ -133,3 +133,13 @@ export const getInFlightAppFetch = (slugOrId: string): Promise<any> | null => {
   const cleanKey = String(slugOrId).toLowerCase().trim();
   return inFlightFetches.get(cleanKey) || null;
 };
+
+/**
+ * Clears all in-memory prefetched app payloads and in-flight tracking.
+ * Called after Admin mutations or Admin -> Public mode switches to prevent stale cache reads.
+ */
+export const clearPrefetchedAppsCache = (): void => {
+  appDetailMemoryCache.clear();
+  inFlightFetches.clear();
+  prefetchedKeys.clear();
+};

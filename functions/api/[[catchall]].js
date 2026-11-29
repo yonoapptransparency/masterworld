@@ -1384,13 +1384,14 @@ export async function onRequest(context) {
               serial_number: app.serial_number ?? undefined,
               safety_status: app.safety_status || 'Verified',
               is_coming_soon: Boolean(app.is_coming_soon),
+              publish_date: app.publish_date || '',
             }
           : app;
       return new Response(JSON.stringify({ status: 'OK', app: payloadApp }), {
         status: 200,
         headers: {
           'Content-Type': 'application/json; charset=utf-8',
-          'Cache-Control': 'public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800',
+          'Cache-Control': 'public, max-age=0, s-maxage=86400, stale-while-revalidate=604800',
         },
       });
     }
@@ -1417,7 +1418,7 @@ export async function onRequest(context) {
         status: 200,
         headers: {
           'Content-Type': 'application/json; charset=utf-8',
-          'Cache-Control': 'public, max-age=120, s-maxage=600, stale-while-revalidate=600',
+          'Cache-Control': 'public, max-age=0, s-maxage=600, stale-while-revalidate=600',
         },
       }
     );

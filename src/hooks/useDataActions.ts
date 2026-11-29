@@ -4,8 +4,23 @@ import { adminFetch } from '../services/adminAuthService';
 import { db, isFirebaseReal } from '../lib/firebase';
 import { formatPageTitle, cleanSettingsMetaTitles } from '../lib/seoUtils';
 import { structureHtmlFragment } from '../lib/safeHtmlPublic';
+import { clearPrefetchedAppsCache } from '../lib/preloadHelper';
 
 const ADMIN_BYPASS_KEY = 'aistudio_preview_bypass_key';
+
+function markAdminCatalogMutated() {
+  clearPrefetchedAppsCache();
+  if (typeof window !== 'undefined') {
+    const ts = Date.now();
+    (window as any).__rdAdminMutatedAt = ts;
+    try {
+      sessionStorage.setItem('rd_admin_mutated_at', String(ts));
+    } catch (_) {}
+    try {
+      window.dispatchEvent(new CustomEvent('rd-catalog-updated', { detail: { ts } }));
+    } catch (_) {}
+  }
+}
 
 function stripCompareFields(item: any) {
   if (!item || typeof item !== 'object') return item;
@@ -156,6 +171,7 @@ export function useDataActions(
       return [...prev, savedApp];
     });
 
+    markAdminCatalogMutated();
     return savedApp;
   }, [getAdminToken, setApps, apps]);
 
@@ -228,6 +244,7 @@ export function useDataActions(
     }
 
     setApps(prev => prev.filter(a => a.id !== appId && a.slug !== appId));
+    markAdminCatalogMutated();
   }, [getAdminToken, setApps, apps]);
 
   const saveSettingsSection = useCallback(async (section: string, data: any) => {
@@ -319,6 +336,7 @@ export function useDataActions(
       setSettings(mergedSettings);
     }
 
+    markAdminCatalogMutated();
     return resData || { success: true, settings: mergedSettings };
   }, [getAdminToken, setSettings, settings]);
 
@@ -438,6 +456,7 @@ export function useDataActions(
     }
 
     setApps(normalizedApps);
+    markAdminCatalogMutated();
 
     const secureLinks = normalizedApps
       .filter(a => {
@@ -529,6 +548,7 @@ export function useDataActions(
     }
 
     setSettings(settingsWithTime);
+    markAdminCatalogMutated();
   }, [settings, getAdminToken, setSettings]);
 
   const normalizeNewsForPersistence = (rawItem: any, prev: any, now: string): NewsItem => {

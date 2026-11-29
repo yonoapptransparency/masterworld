@@ -338,6 +338,12 @@ export function useClearanceDispatch({
         setFlightState(false);
         resetTapBuffer();
 
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+          wipeSessionSecrets();
+          setNeedsManualRetry(true);
+          return;
+        }
+
         if (clearanceRetriesRef.current < SESSION_RETRY_MAX) {
           clearanceRetriesRef.current += 1;
           restartVerification(false);

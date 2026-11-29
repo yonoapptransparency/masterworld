@@ -88,6 +88,23 @@ export function clearSeoCache() {
   lastFetchTime = 0;
 }
 
+/**
+ * Synchronously primes the in-memory SSR/API store cache with freshly saved canonical data
+ * so immediately following Admin -> Public refreshes never hit stale disk or lagging Firestore reads.
+ */
+export function primeSeoCache(nextData: any) {
+  if (!nextData || typeof nextData !== 'object') return;
+  const settings = nextData.settings || {};
+  cachedData = {
+    apps: Array.isArray(nextData.apps) ? nextData.apps : (cachedData?.apps || []),
+    settings,
+    news: Array.isArray(nextData.news) ? nextData.news : (cachedData?.news || []),
+    videos: Array.isArray(nextData.videos) ? nextData.videos : (cachedData?.videos || []),
+    developers: nextData.developers || settings.developers || cachedData?.developers || []
+  };
+  lastFetchTime = Date.now();
+}
+
 async function doFetchStoreData() {
   const now = Date.now();
   let liveData: any = null;
@@ -123,12 +140,22 @@ async function doFetchStoreData() {
     mergedSettings.banners = rawLiveSettings.banners || rawStaticSettings.banners || [];
   }
 
+  const hasFullLiveApps = Boolean(
+    liveData?.apps &&
+    Array.isArray(liveData.apps) &&
+    liveData.apps.length >= Math.max(50, Math.floor((freshStatic.apps?.length || 70) * 0.85))
+  );
+
   const data = {
-    apps: (liveData?.apps && Array.isArray(liveData.apps) && liveData.apps.length >= Math.max(50, Math.floor((freshStatic.apps?.length || 70) * 0.85)))
-      ? liveData.apps
-      : mergeItemsByTimestamp(freshStatic.apps || freshStatic.mockApps || [], liveData?.apps || [], false),
+    apps: mergeItemsByTimestamp(
+      freshStatic.apps || freshStatic.mockApps || [],
+      liveData?.apps || [],
+      hasFullLiveApps
+    ),
     settings: mergedSettings,
-    news: (liveData?.news && Array.isArray(liveData.news) && liveData.news.length > 0) ? liveData.news : (freshStatic.news || freshStatic.mockNews || []),
+    news: (liveData?.news && Array.isArray(liveData.news) && liveData.news.length > 0)
+      ? mergeItemsByTimestamp(freshStatic.news || freshStatic.mockNews || [], liveData.news, true)
+      : (freshStatic.news || freshStatic.mockNews || []),
     videos: (liveData?.videos && Array.isArray(liveData.videos) && liveData.videos.length > 0) ? liveData.videos : (freshStatic.videos || freshStatic.mockVideos || []),
     developers: mergedSettings.developers || []
   };
