@@ -523,12 +523,14 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const resolvedSettings = React.useMemo(() => {
     const defaultLogo = "https://res.cloudinary.com/diewalae4/image/upload/v1786624142/1000134293_sbicyb.png";
-    const fav = settings?.favicon_url;
-    const logo = settings?.logo_url;
+    const isStaleAsset = (u?: string) =>
+      !u || u.includes('1000132678_1_ro1ftj') || u.includes('ezgif') || u.includes('1000134161_11zon_fgqzz6');
+    const resolvedLogo = isStaleAsset(settings?.logo_url) ? defaultLogo : settings!.logo_url;
+    const resolvedFav = isStaleAsset(settings?.favicon_url) ? resolvedLogo : settings!.favicon_url;
     return {
       ...settings,
-      favicon_url: (!fav || fav.includes('1000132678_1_ro1ftj') || fav.includes('ezgif') || fav.includes('1000134161_11zon_fgqzz6')) ? defaultLogo : fav,
-      logo_url: (!logo || logo.includes('1000132678_1_ro1ftj') || logo.includes('ezgif') || logo.includes('1000134161_11zon_fgqzz6')) ? defaultLogo : logo
+      favicon_url: resolvedFav,
+      logo_url: resolvedLogo
     };
   }, [settings]);
 

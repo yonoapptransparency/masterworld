@@ -1,14 +1,14 @@
 import { Router } from 'express';
-import { 
-  fetchAdminReviewsList, 
-  fetchAdminAppReviewCounts, 
-  fetchAdminCommunityOverviewStats, 
-  createAdminReviewItem, 
-  updateAdminReviewItem, 
-  setAdminReviewStatus, 
-  toggleAdminReviewPin, 
-  deleteAdminReviewItem, 
-  performBulkReviewsAction, 
+import {
+  fetchAdminReviewsList,
+  fetchAdminAppReviewCounts,
+  fetchAdminCommunityOverviewStats,
+  createAdminReviewItem,
+  updateAdminReviewItem,
+  setAdminReviewStatus,
+  toggleAdminReviewPin,
+  deleteAdminReviewItem,
+  performBulkReviewsAction,
   submitAdminReplyToReview,
   getConsolidatedReviewsForApp,
   fetchLiveReviews,
@@ -16,7 +16,17 @@ import {
   voteLiveReviewHelpful,
   reportLiveReview,
   persistAuthoritativeAtomicCatalogStats,
-  getLiveAtomicReviewStatsSync
+  getLiveAtomicReviewStatsSync,
+  fetchLiveCatalogStatsFromFirestore,
+  fetchLiveAppReviewsFromFirestore,
+  fetchRecentLiveReviews,
+  fetchAllFirestoreRestReviews,
+  computeAtomicStatsFromReviewList,
+  firestoreFetchWithRetry,
+  getResolvedCommunityFirebaseConfig,
+  isCommunityQuotaProtected,
+  invalidateReviewCache,
+  setRuntimeCatalogApps
 } from '../../lib/communityFirebase';
 import communityCatalogStats from '../../lib/communityCatalogStats.json';
 import communityStaticReviews from '../../lib/communityStaticReviews.json';
@@ -343,6 +353,7 @@ function getServerCatalogApps(): any[] {
       const apps = Array.isArray(parsed.apps) ? parsed.apps : (parsed.mockApps || []);
       if (apps.length > 0) {
         _serverAppsCache = apps;
+        setRuntimeCatalogApps(apps);
         return apps;
       }
     }
@@ -652,7 +663,73 @@ function getServerReviewsForApp(appIdParam?: string): any[] {
   return list;
 }
 
-// Public reviews endpoints
+// Authoritative 1-read cached live stats resolver (live Firestore catalog_stats -> disk fallback)
+async function getAuthoritativeServerStats(force = false) {
+  try {
+    const live = await fetchLiveCatalogStatsFromFirestore(force);
+    if (live && live.globalStats && live.appCounts && Object.keys(live.appCounts).length > 0) {
+      _serverStatsCache = {
+        globalStats: live.globalStats,
+        appCounts: live.appCounts
+      };
+      return _serverStatsCache;
+    }
+  } catch (_) {}
+  return _serverStatsCache || recomputeServerAtomicStats(false);
+}
+
+function computeServerAppStatFromList(reviews: any[]) {
+  const count = reviews.length;
+  let pub = 0;
+  let pend = 0;
+  let rej = 0;
+  let flag = 0;
+  let sum = 0;
+  const starCounts: Record<string, number> = { '1': 0, '2': 0, '3': 0, '4': 0, '5': 0 };
+  for (const r of reviews) {
+    const st = r.status || 'published';
+    if (st === 'published') pub++;
+    else if (st === 'pending') pend++;
+    else if (st === 'rejected') rej++;
+    if (r.reported) flag++;
+    const num = Math.max(1, Math.min(5, Math.round(Number(r.rating) || 5)));
+    starCounts[String(num)] = (starCounts[String(num)] || 0) + 1;
+    sum += num;
+  }
+  const avg = count > 0 ? Math.round((sum / count) * 10) / 10 : 4.5;
+  return {
+    total: count,
+    published: pub,
+    pending: pend,
+    rejected: rej,
+    flagged: flag,
+    ratingSum: sum,
+    avgRating: avg,
+    starCounts
+  };
+}
+
+// Safely persist disk snapshot ONLY when local cache holds the complete live dataset (prevents 576-review clobber)
+function maybePersistLocalServerSnapshot(liveTotalHint?: number) {
+  const revMap = getServerReviewsMap();
+  let localCount = 0;
+  const seen = new Set<string>();
+  for (const arr of Object.values(revMap)) {
+    if (!Array.isArray(arr)) continue;
+    for (const r of arr) {
+      if (r && r.id && !seen.has(r.id)) {
+        seen.add(r.id);
+        localCount++;
+      }
+    }
+  }
+  const referenceTotal = liveTotalHint ?? _serverStatsCache?.globalStats?.total ?? 0;
+  if (localCount >= Math.max(1, referenceTotal - 5)) {
+    recomputeServerAtomicStats(true);
+  }
+}
+
+// Public reviews endpoints (Live single-app cached query with instant static fallback)
 communityRouter.get('/api/v1/public/community/reviews', async (req, res) => {
   try {
     const appId = String(req.query.appId || req.query.id || '');
@@ -664,7 +741,23 @@ communityRouter.get('/api/v1/public/community/reviews', async (req, res) => {
 
     const targetKey = appSlug || appId;
     if (targetKey) {
-      let published = getServerReviewsForApp(targetKey).filter(r => (r.status || 'published') === 'published');
+      const identity = resolveServerAppIdentity(appId || targetKey, appSlug || targetKey);
+      let baseReviews: any[] | null = null;
+      try {
+        baseReviews = await fetchLiveAppReviewsFromFirestore(
+          identity.idKey || appId || targetKey,
+          identity.slugKey || appSlug || targetKey,
+          {
+            onlyPublished: true,
+            reconcile: false
+          }
+        );
+      } catch (_) {}
+
+      let published = Array.isArray(baseReviews)
+        ? [...baseReviews]
+        : getServerReviewsForApp(targetKey).filter(r => (r.status || 'published') === 'published');
+
       if (filter && filter !== 'all') {
         const starFilter = Number(filter);
         if (!isNaN(starFilter) && starFilter >= 1 && starFilter <= 5) {
@@ -682,8 +775,13 @@ communityRouter.get('/api/v1/public/community/reviews', async (req, res) => {
 
       let startIndex = 0;
       if (cursor) {
-        const idx = published.findIndex(r => r.id === cursor);
-        if (idx >= 0) startIndex = idx + 1;
+        const numericCursor = Number(cursor);
+        const idxById = published.findIndex(r => r.id === cursor);
+        if (idxById >= 0) {
+          startIndex = idxById + 1;
+        } else if (!isNaN(numericCursor) && numericCursor >= 0) {
+          startIndex = numericCursor;
+        }
       }
       const slice = published.slice(startIndex, startIndex + limit);
       const hasMore = startIndex + limit < published.length;
@@ -711,11 +809,11 @@ communityRouter.get('/api/v1/public/community/reviews', async (req, res) => {
   }
 });
 
-// Public per-app aggregate rating stats endpoint
+// Public per-app aggregate rating stats endpoint (uses 1-read cached live catalog_stats)
 communityRouter.get('/api/v1/public/community/stats/:appId', async (req, res) => {
   try {
     const rawId = String(req.params.appId || '').toLowerCase().trim();
-    const stats = _serverStatsCache || recomputeServerAtomicStats(false);
+    const stats = await getAuthoritativeServerStats(false);
     const identity = resolveServerAppIdentity(rawId);
     const stat =
       stats.appCounts[rawId] ||
@@ -776,15 +874,27 @@ communityRouter.post('/api/v1/public/community/reviews', async (req, res) => {
       return res.status(400).json({ success: false, error: 'Review text is required.' });
     }
 
+    const identity = resolveServerAppIdentity(appId, appSlug, typeof body.appName === 'string' ? body.appName : undefined);
     const result = await submitLiveReview({
-      appId: appId || appSlug,
-      appSlug: appSlug || appId,
-      appName: typeof body.appName === 'string' ? body.appName.trim().slice(0, 160) : undefined,
+      appId: identity.idKey || appId || appSlug,
+      appSlug: identity.slugKey || appSlug || appId,
+      appName: identity.displayName || (typeof body.appName === 'string' ? body.appName.trim().slice(0, 160) : undefined),
       userName: userName || 'Anonymous User',
       rating: Math.round(rating),
       reviewText,
       turnstileToken: typeof body.turnstileToken === 'string' ? body.turnstileToken.trim().slice(0, 2048) : undefined
     });
+
+    if (result?.success && result.review) {
+      const revMap = getServerReviewsMap();
+      const bucketKey = identity.idKey || identity.slugKey || appId || appSlug;
+      if (bucketKey) {
+        if (!Array.isArray(revMap[bucketKey])) revMap[bucketKey] = [];
+        revMap[bucketKey].unshift(result.review);
+      }
+      invalidateReviewCache(identity.idKey || appId, identity.slugKey || appSlug);
+    }
+
     res.json(result);
   } catch (err: any) {
     res.status(500).json({ success: false, error: err?.message || 'Error submitting review' });
@@ -827,7 +937,7 @@ communityRouter.post('/api/v1/public/community/reviews/report', async (req, res)
   }
 });
 
-// Admin reviews endpoints
+// Admin reviews endpoints (Dynamic On-Demand Live Firestore + 1-Read Cached Atomic Matrix)
 communityRouter.get('/api/v1/admin/community/reviews', async (req, res) => {
   try {
     const appId = req.query.appId ? String(req.query.appId) : undefined;
@@ -840,20 +950,58 @@ communityRouter.get('/api/v1/admin/community/reviews', async (req, res) => {
     const page = Math.max(1, Number(req.query.page) || 1);
     const refresh = req.query.refresh === 'true';
 
-    if (refresh) {
-      getServerReviewsMap(true);
+    // 1. Live 1-read cached catalog_stats (ensures outer matrix + global KPIs are always live)
+    const liveStats = await getAuthoritativeServerStats(false);
+
+    // 2. Dynamic on-demand single-app live query (zero full-collection scan!)
+    let allReviews: any[] = [];
+    let loadedFromLive = false;
+
+    if (appId && appId !== 'all') {
+      const identity = resolveServerAppIdentity(appId);
+      const liveAppRevs = await fetchLiveAppReviewsFromFirestore(
+        identity.idKey || appId,
+        identity.slugKey || appId,
+        {
+          force: refresh,
+          reconcile: true
+        }
+      );
+      if (Array.isArray(liveAppRevs)) {
+        allReviews = liveAppRevs;
+        loadedFromLive = true;
+      }
+    } else {
+      const recentLive = await fetchRecentLiveReviews(Math.max(20, limit), refresh);
+      if (recentLive.length > 0) {
+        allReviews = recentLive;
+        loadedFromLive = true;
+      }
     }
 
-    const liveStats = (_serverStatsCache && !refresh) ? _serverStatsCache : recomputeServerAtomicStats(false);
-    const allReviews = getServerReviewsForApp(appId);
+    if (!loadedFromLive) {
+      if (refresh) getServerReviewsMap(true);
+      allReviews = getServerReviewsForApp(appId);
+    }
+
+    // Refresh stats snapshot after any single-app self-healing reconciliation
+    const latestStats = getLiveAtomicReviewStatsSync();
+    const effectiveGlobalStats = latestStats?.globalStats?.total ? latestStats.globalStats : liveStats.globalStats;
+    const effectiveAppCounts = (latestStats?.appCounts && Object.keys(latestStats.appCounts).length > 0)
+      ? latestStats.appCounts
+      : liveStats.appCounts;
 
     let appSummary: any = undefined;
     if (appId && appId !== 'all') {
-      const identity = resolveServerAppIdentity(appId);
-      appSummary =
-        liveStats.appCounts[identity.slugKey] ||
-        liveStats.appCounts[identity.idKey] ||
-        liveStats.appCounts[appId.toLowerCase().trim()];
+      if (loadedFromLive) {
+        appSummary = computeServerAppStatFromList(allReviews);
+      } else {
+        const identity = resolveServerAppIdentity(appId);
+        appSummary =
+          effectiveAppCounts[identity.slugKey] ||
+          effectiveAppCounts[identity.idKey] ||
+          effectiveAppCounts[appId.toLowerCase().trim()];
+      }
     }
 
     let filtered = [...allReviews];
@@ -898,8 +1046,8 @@ communityRouter.get('/api/v1/admin/community/reviews', async (req, res) => {
       totalCount: total,
       page,
       totalPages,
-      globalStats: liveStats.globalStats,
-      appCounts: liveStats.appCounts,
+      globalStats: effectiveGlobalStats,
+      appCounts: effectiveAppCounts,
       appSummary
     });
   } catch (err: any) {
@@ -942,12 +1090,14 @@ communityRouter.post('/api/v1/admin/community/reviews', async (req, res) => {
       }
     }
 
-    const updatedStats = recomputeServerAtomicStats(true);
+    invalidateReviewCache(identity.idKey, identity.slugKey);
+    const liveStats = await getAuthoritativeServerStats(false);
+    maybePersistLocalServerSnapshot(liveStats.globalStats?.total);
     res.json({
       success: true,
       review: newReview,
-      globalStats: updatedStats.globalStats,
-      appCounts: updatedStats.appCounts
+      globalStats: liveStats.globalStats,
+      appCounts: liveStats.appCounts
     });
   } catch (err: any) {
     res.status(500).json({ success: false, error: err?.message });
@@ -997,13 +1147,15 @@ communityRouter.post('/api/v1/admin/community/reviews/batch-create', async (req,
       created.push(newReview);
     }
 
-    const updatedStats = recomputeServerAtomicStats(true);
+    invalidateReviewCache();
+    const liveStats = await getAuthoritativeServerStats(false);
+    maybePersistLocalServerSnapshot(liveStats.globalStats?.total);
     res.json({
       success: true,
       count: created.length,
       reviews: created,
-      globalStats: updatedStats.globalStats,
-      appCounts: updatedStats.appCounts
+      globalStats: liveStats.globalStats,
+      appCounts: liveStats.appCounts
     });
   } catch (err: any) {
     res.status(500).json({ success: false, error: err?.message });
@@ -1017,7 +1169,7 @@ communityRouter.put('/api/v1/admin/community/reviews/:id', async (req, res) => {
     const revMap = getServerReviewsMap();
     let updatedItem: any = { id, ...updates };
 
-    for (const [bKey, arr] of Object.entries(revMap)) {
+    for (const arr of Object.values(revMap)) {
       if (!Array.isArray(arr)) continue;
       const idx = arr.findIndex(r => r && r.id === id);
       if (idx >= 0) {
@@ -1026,12 +1178,14 @@ communityRouter.put('/api/v1/admin/community/reviews/:id', async (req, res) => {
       }
     }
 
-    const updatedStats = recomputeServerAtomicStats(true);
+    invalidateReviewCache(updates.appId || updatedItem.appId, updates.appSlug || updatedItem.appSlug);
+    const liveStats = await getAuthoritativeServerStats(false);
+    maybePersistLocalServerSnapshot(liveStats.globalStats?.total);
     res.json({
       success: true,
       review: updatedItem,
-      globalStats: updatedStats.globalStats,
-      appCounts: updatedStats.appCounts
+      globalStats: liveStats.globalStats,
+      appCounts: liveStats.appCounts
     });
   } catch (err: any) {
     res.status(500).json({ success: false, error: err?.message });
@@ -1041,7 +1195,7 @@ communityRouter.put('/api/v1/admin/community/reviews/:id', async (req, res) => {
 communityRouter.patch('/api/v1/admin/community/reviews/:id/status', async (req, res) => {
   try {
     const id = req.params.id;
-    const { status } = req.body || {};
+    const { status, appId, appSlug } = req.body || {};
     const revMap = getServerReviewsMap();
 
     for (const arr of Object.values(revMap)) {
@@ -1052,11 +1206,13 @@ communityRouter.patch('/api/v1/admin/community/reviews/:id/status', async (req, 
       }
     }
 
-    const updatedStats = recomputeServerAtomicStats(true);
+    invalidateReviewCache(appId, appSlug);
+    const liveStats = await getAuthoritativeServerStats(false);
+    maybePersistLocalServerSnapshot(liveStats.globalStats?.total);
     res.json({
       success: true,
-      globalStats: updatedStats.globalStats,
-      appCounts: updatedStats.appCounts
+      globalStats: liveStats.globalStats,
+      appCounts: liveStats.appCounts
     });
   } catch (err: any) {
     res.status(500).json({ success: false, error: err?.message });
@@ -1066,7 +1222,7 @@ communityRouter.patch('/api/v1/admin/community/reviews/:id/status', async (req, 
 communityRouter.patch('/api/v1/admin/community/reviews/:id/pin', async (req, res) => {
   try {
     const id = req.params.id;
-    const { isPinned } = req.body || {};
+    const { isPinned, appId, appSlug } = req.body || {};
     const revMap = getServerReviewsMap();
 
     for (const arr of Object.values(revMap)) {
@@ -1077,11 +1233,13 @@ communityRouter.patch('/api/v1/admin/community/reviews/:id/pin', async (req, res
       }
     }
 
-    const updatedStats = recomputeServerAtomicStats(true);
+    invalidateReviewCache(appId, appSlug);
+    const liveStats = await getAuthoritativeServerStats(false);
+    maybePersistLocalServerSnapshot(liveStats.globalStats?.total);
     res.json({
       success: true,
-      globalStats: updatedStats.globalStats,
-      appCounts: updatedStats.appCounts
+      globalStats: liveStats.globalStats,
+      appCounts: liveStats.appCounts
     });
   } catch (err: any) {
     res.status(500).json({ success: false, error: err?.message });
@@ -1099,22 +1257,144 @@ communityRouter.delete('/api/v1/admin/community/reviews/:id', async (req, res) =
       }
     }
 
-    const updatedStats = recomputeServerAtomicStats(true);
+    invalidateReviewCache(req.query.appId ? String(req.query.appId) : undefined, req.query.appSlug ? String(req.query.appSlug) : undefined);
+    const liveStats = await getAuthoritativeServerStats(false);
+    maybePersistLocalServerSnapshot(liveStats.globalStats?.total);
     res.json({
       success: true,
-      globalStats: updatedStats.globalStats,
-      appCounts: updatedStats.appCounts
+      globalStats: liveStats.globalStats,
+      appCounts: liveStats.appCounts
     });
   } catch (err: any) {
     res.status(500).json({ success: false, error: err?.message });
   }
 });
 
+// Explicit Admin Full Rebuild: pulls all live reviews from rummydexcommunity/reviews, repairs catalog_stats in Firestore, and writes fresh disk backups
 communityRouter.post('/api/v1/admin/community/recalculate', async (req, res) => {
   try {
+    const apps = getServerCatalogApps();
+    const liveReviews = await fetchAllFirestoreRestReviews();
+
+    if (Array.isArray(liveReviews) && liveReviews.length > 0) {
+      const { globalStats, appCounts, staticReviewsMap } = computeAtomicStatsFromReviewList(liveReviews, apps);
+      _serverReviewsCache = staticReviewsMap;
+      _serverStatsCache = { globalStats, appCounts };
+
+      // Persist fresh disk backups atomically
+      try {
+        writeFileAtomicSync(STATIC_REVIEWS_FILE, JSON.stringify(staticReviewsMap, null, 2));
+        writeFileAtomicSync(
+          CATALOG_STATS_FILE,
+          JSON.stringify(
+            {
+              totalReviews: globalStats.total,
+              publishedReviews: globalStats.published,
+              pendingReviews: globalStats.pending,
+              rejectedReviews: globalStats.rejected,
+              flaggedReviews: globalStats.flagged || 0,
+              averageRating: globalStats.averageRating,
+              ratingDistribution: globalStats.ratingDistribution,
+              appCounts
+            },
+            null,
+            2
+          )
+        );
+      } catch (e) {
+        console.warn('[communityRoutes] Failed writing disk review snapshots during recalculate:', e);
+      }
+
+      // Repair live Firestore community_store/catalog_stats
+      await persistAuthoritativeAtomicCatalogStats(apps);
+      invalidateReviewCache();
+
+      return res.json({
+        success: true,
+        source: 'live_firestore',
+        globalStats,
+        appCounts
+      });
+    }
+
+    // Safe offline fallback: never clobber Firestore if unreachable
+    const fallback = await getAuthoritativeServerStats(false);
+    return res.json({
+      success: true,
+      source: 'cached_fallback',
+      globalStats: fallback.globalStats,
+      appCounts: fallback.appCounts
+    });
+  } catch (err: any) {
+    res.status(500).json({ success: false, error: err?.message });
+  }
+});
+
+// Live Community Firebase Health Ping (1-read probe on community_store/catalog_stats)
+communityRouter.get('/api/v1/admin/community/health/ping', async (req, res) => {
+  const start = Date.now();
+  try {
+    const cfg = getResolvedCommunityFirebaseConfig();
+    const url = `https://firestore.googleapis.com/v1/projects/${cfg.projectId}/databases/(default)/documents/community_store/catalog_stats?key=${encodeURIComponent(cfg.apiKey)}`;
+    const probeRes = await firestoreFetchWithRetry(url, { method: 'GET' }, { retries: 1, timeoutMs: 7000 });
+    const latencyMs = Date.now() - start;
+
+    if (probeRes.ok) {
+      const doc = await probeRes.json();
+      const totalReviews = Number(doc?.fields?.totalReviews?.integerValue || 0);
+      return res.json({
+        success: true,
+        firestoreRead: true,
+        isQuotaProtected: isCommunityQuotaProtected(),
+        readLatencyMs: latencyMs,
+        reviewsCount: totalReviews,
+        details: {
+          project: cfg.projectId,
+          databaseId: '(default)',
+          readMode: '1-Read Atomic REST'
+        }
+      });
+    }
+
+    return res.json({
+      success: false,
+      firestoreRead: false,
+      isQuotaProtected: probeRes.status === 429 || isCommunityQuotaProtected(),
+      readLatencyMs: latencyMs,
+      error: `Firestore HTTP ${probeRes.status}`,
+      details: {
+        project: cfg.projectId,
+        databaseId: '(default)',
+        readMode: '1-Read Atomic REST'
+      }
+    });
+  } catch (err: any) {
+    return res.json({
+      success: false,
+      firestoreRead: false,
+      isQuotaProtected: isCommunityQuotaProtected(),
+      readLatencyMs: Date.now() - start,
+      error: err?.message || 'Community Firestore unreachable',
+      details: {
+        project: 'rummydexcommunity',
+        databaseId: '(default)',
+        readMode: '1-Read Atomic REST'
+      }
+    });
+  }
+});
+
+// Reload server caches from live Firestore catalog_stats + disk backup
+communityRouter.post('/api/v1/admin/community/reload-backup', async (req, res) => {
+  try {
     getServerReviewsMap(true);
-    const result = recomputeServerAtomicStats(true);
-    res.json(result);
+    invalidateReviewCache();
+    const stats = await getAuthoritativeServerStats(true);
+    res.json({
+      success: true,
+      globalStats: stats.globalStats,
+      appCounts: stats.appCounts
+    });
   } catch (err: any) {
     res.status(500).json({ success: false, error: err?.message });
   }
@@ -1145,12 +1425,14 @@ communityRouter.post('/api/v1/admin/community/reviews/bulk', async (req, res) =>
       }
     }
 
-    const updatedStats = recomputeServerAtomicStats(true);
+    invalidateReviewCache();
+    const liveStats = await getAuthoritativeServerStats(false);
+    maybePersistLocalServerSnapshot(liveStats.globalStats?.total);
     res.json({
       success: true,
       count: idSet.size,
-      globalStats: updatedStats.globalStats,
-      appCounts: updatedStats.appCounts
+      globalStats: liveStats.globalStats,
+      appCounts: liveStats.appCounts
     });
   } catch (err: any) {
     res.status(500).json({ success: false, error: err?.message });
@@ -1160,8 +1442,7 @@ communityRouter.post('/api/v1/admin/community/reviews/bulk', async (req, res) =>
 communityRouter.get('/api/v1/admin/community/app-counts', async (req, res) => {
   try {
     const force = req.query.force === 'true';
-    if (force) getServerReviewsMap(true);
-    const result = (_serverStatsCache && !force) ? _serverStatsCache : recomputeServerAtomicStats(force);
+    const result = await getAuthoritativeServerStats(force);
     res.json(result);
   } catch (err: any) {
     res.json({ globalStats: communityCatalogStats, appCounts: (communityCatalogStats as any).appCounts || {} });
@@ -1171,8 +1452,10 @@ communityRouter.get('/api/v1/admin/community/app-counts', async (req, res) => {
 communityRouter.get('/api/v1/admin/community/overview', async (req, res) => {
   try {
     const force = req.query.force === 'true';
-    if (force) getServerReviewsMap(true);
-    const atomicStats = (_serverStatsCache && !force) ? _serverStatsCache : recomputeServerAtomicStats(false);
+    const [atomicStats, recentReviews] = await Promise.all([
+      getAuthoritativeServerStats(force),
+      fetchRecentLiveReviews(15, force).catch(() => [])
+    ]);
     const metrics = {
       totalReviews: atomicStats.globalStats?.total || 0,
       publishedCount: atomicStats.globalStats?.published || 0,
@@ -1183,7 +1466,8 @@ communityRouter.get('/api/v1/admin/community/overview', async (req, res) => {
       pendingReportsCount: 0,
       averageRating: atomicStats.globalStats?.averageRating || 4.5,
       ratingDistribution: atomicStats.globalStats?.ratingDistribution,
-      appCounts: atomicStats.appCounts || {}
+      appCounts: atomicStats.appCounts || {},
+      recentReviews
     };
     res.json({ success: true, metrics, projectId: 'rummydexcommunity' });
   } catch (err: any) {
@@ -1193,7 +1477,7 @@ communityRouter.get('/api/v1/admin/community/overview', async (req, res) => {
 
 communityRouter.get('/api/v1/admin/community/export-stats', async (req, res) => {
   try {
-    const liveStats = recomputeServerAtomicStats(false);
+    const liveStats = await getAuthoritativeServerStats(false);
     res.json({
       success: true,
       stats: {
@@ -1201,7 +1485,7 @@ communityRouter.get('/api/v1/admin/community/export-stats', async (req, res) => 
         publishedReviews: liveStats.globalStats.published,
         pendingReviews: liveStats.globalStats.pending,
         rejectedReviews: liveStats.globalStats.rejected,
-        flaggedReviews: 0,
+        flaggedReviews: liveStats.globalStats.flagged || 0,
         averageRating: liveStats.globalStats.averageRating,
         ratingDistribution: liveStats.globalStats.ratingDistribution,
         appCounts: liveStats.appCounts,

@@ -688,7 +688,7 @@ function getSimilarAppsForApp(targetApp: any, baseApps: any[]): any[] {
     'quick_links', 'turnstile_site_key', 'helpline_whatsapp', 'helpline_telegram'
   ];
 
-  const baseSiteKeys = [...appDetailKeys, 'site_title'];
+  const baseSiteKeys = [...appDetailKeys, 'site_title', 'og_image_url'];
 
   let allowedKeys: string[];
   if (isAppDetailPage) {
@@ -703,7 +703,7 @@ function getSimilarAppsForApp(targetApp: any, baseApps: any[]): any[] {
       'seo_title', 'seo_description', 'seo_keywords', 'meta_title', 'meta_description',
       'hero_title_text', 'hero_title_subtitle', 'hero_title_color', 'hero_title_animation',
       'hero_title_visible', 'hero_title_style', 'portal_heading', 'secure_index_title',
-      'secure_index_subtitle', 'banners', 'website_faqs'
+      'secure_index_subtitle', 'banners', 'banner_scroll_seconds', 'website_faqs'
     ];
   } else if (cleanPathLower === '/new-apps') {
     allowedKeys = [...baseSiteKeys, 'new_apps_meta_title', 'new_apps_meta_description', 'seo_keywords'];

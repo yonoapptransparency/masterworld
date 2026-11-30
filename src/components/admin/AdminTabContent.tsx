@@ -73,6 +73,8 @@ interface AdminTabContentProps {
   appsList: any[];
   newsList: any[];
   banners: any[];
+  bannerScrollSeconds?: number;
+  setBannerScrollSeconds?: (seconds: number) => void;
   videosList: any[];
   categoriesList: string[];
   quickLinksList: any[];
@@ -169,6 +171,8 @@ export const AdminTabContent = React.memo(({
   handleBannerChange,
   handleDeleteBanner,
   handleClearAllBanners,
+  bannerScrollSeconds,
+  setBannerScrollSeconds,
   handleAddNews,
   handleNewsChange,
   handleDeleteNews,
@@ -209,8 +213,19 @@ export const AdminTabContent = React.memo(({
         return (
           <AdminBannersTab 
             banners={banners} 
+            settings={settings}
+            bannerScrollSeconds={bannerScrollSeconds}
+            onChangeBannerScrollSeconds={setBannerScrollSeconds}
             saving={saving} 
-            handleSaveBanners={(e: any) => { e?.preventDefault?.(); handleSaveSettings({ banners }); }}
+            handleSaveBanners={(e: any, extraSettings?: { banner_scroll_seconds?: number }) => {
+              e?.preventDefault?.();
+              handleSaveSettings({
+                banners,
+                ...(extraSettings?.banner_scroll_seconds !== undefined
+                  ? { banner_scroll_seconds: extraSettings.banner_scroll_seconds }
+                  : {})
+              });
+            }}
             handleAddBanner={handleAddBanner}
             handleBannerChange={handleBannerChange}
             handleDeleteBanner={handleDeleteBanner}

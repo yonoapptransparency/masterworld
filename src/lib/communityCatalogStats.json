@@ -1,1027 +1,2899 @@
 {
-  "totalReviews": 576,
-  "publishedReviews": 576,
+  "totalReviews": 2509,
+  "publishedReviews": 2509,
   "pendingReviews": 0,
   "rejectedReviews": 0,
   "flaggedReviews": 0,
   "averageRating": 4.2,
   "ratingDistribution": {
-    "1": 8,
-    "2": 18,
-    "3": 75,
-    "4": 248,
-    "5": 227
+    "1": 15,
+    "2": 39,
+    "3": 196,
+    "4": 1391,
+    "5": 868
   },
   "appCounts": {
     "yh9toduxk": {
-      "total": 15,
-      "published": 15,
+      "total": 58,
+      "published": 58,
       "pending": 0,
       "rejected": 0,
       "flagged": 0,
-      "ratingSum": 65,
-      "avgRating": 4.3,
+      "ratingSum": 263,
+      "avgRating": 4.5,
       "starCounts": {
         "1": 0,
-        "2": 1,
-        "3": 0,
-        "4": 7,
-        "5": 7
+        "2": 2,
+        "3": 1,
+        "4": 19,
+        "5": 36
       }
     },
     "spin-crush": {
-      "total": 15,
-      "published": 15,
+      "total": 58,
+      "published": 58,
       "pending": 0,
       "rejected": 0,
       "flagged": 0,
-      "ratingSum": 65,
-      "avgRating": 4.3,
+      "ratingSum": 263,
+      "avgRating": 4.5,
       "starCounts": {
         "1": 0,
-        "2": 1,
-        "3": 0,
-        "4": 7,
-        "5": 7
+        "2": 2,
+        "3": 1,
+        "4": 19,
+        "5": 36
       }
     },
     "i5uw2apum": {
-      "total": 15,
-      "published": 15,
+      "total": 82,
+      "published": 82,
       "pending": 0,
       "rejected": 0,
       "flagged": 0,
-      "ratingSum": 65,
+      "ratingSum": 351,
       "avgRating": 4.3,
       "starCounts": {
-        "1": 1,
-        "2": 0,
-        "3": 1,
-        "4": 4,
-        "5": 9
+        "1": 0,
+        "2": 1,
+        "3": 8,
+        "4": 40,
+        "5": 33
       }
     },
     "rummy-77": {
-      "total": 15,
-      "published": 15,
+      "total": 82,
+      "published": 82,
       "pending": 0,
       "rejected": 0,
       "flagged": 0,
-      "ratingSum": 65,
+      "ratingSum": 351,
       "avgRating": 4.3,
       "starCounts": {
-        "1": 1,
-        "2": 0,
-        "3": 1,
-        "4": 4,
-        "5": 9
+        "1": 0,
+        "2": 1,
+        "3": 8,
+        "4": 40,
+        "5": 33
       }
     },
     "s4oc5m16b": {
-      "total": 15,
-      "published": 15,
+      "total": 56,
+      "published": 56,
       "pending": 0,
       "rejected": 0,
       "flagged": 0,
-      "ratingSum": 64,
+      "ratingSum": 238,
       "avgRating": 4.3,
       "starCounts": {
         "1": 1,
-        "2": 0,
-        "3": 1,
-        "4": 5,
-        "5": 8
+        "2": 1,
+        "3": 5,
+        "4": 25,
+        "5": 24
       }
     },
     "rummy-91": {
-      "total": 15,
-      "published": 15,
+      "total": 56,
+      "published": 56,
       "pending": 0,
       "rejected": 0,
       "flagged": 0,
-      "ratingSum": 64,
+      "ratingSum": 238,
       "avgRating": 4.3,
       "starCounts": {
         "1": 1,
-        "2": 0,
-        "3": 1,
-        "4": 5,
-        "5": 8
+        "2": 1,
+        "3": 5,
+        "4": 25,
+        "5": 24
       }
     },
     "ha76icslh": {
-      "total": 15,
-      "published": 15,
+      "total": 33,
+      "published": 33,
       "pending": 0,
       "rejected": 0,
       "flagged": 0,
-      "ratingSum": 61,
+      "ratingSum": 135,
       "avgRating": 4.1,
       "starCounts": {
         "1": 0,
         "2": 1,
-        "3": 3,
-        "4": 5,
-        "5": 6
+        "3": 6,
+        "4": 15,
+        "5": 11
       }
     },
     "callbreak": {
-      "total": 15,
-      "published": 15,
+      "total": 33,
+      "published": 33,
       "pending": 0,
       "rejected": 0,
       "flagged": 0,
-      "ratingSum": 61,
+      "ratingSum": 135,
       "avgRating": 4.1,
       "starCounts": {
         "1": 0,
         "2": 1,
-        "3": 3,
-        "4": 5,
-        "5": 6
+        "3": 6,
+        "4": 15,
+        "5": 11
       }
     },
     "colrcaih7": {
-      "total": 15,
-      "published": 15,
+      "total": 32,
+      "published": 32,
       "pending": 0,
       "rejected": 0,
       "flagged": 0,
-      "ratingSum": 61,
+      "ratingSum": 132,
       "avgRating": 4.1,
       "starCounts": {
         "1": 0,
         "2": 0,
-        "3": 3,
-        "4": 8,
-        "5": 4
+        "3": 5,
+        "4": 18,
+        "5": 9
       }
     },
     "card-game-29": {
-      "total": 15,
-      "published": 15,
+      "total": 32,
+      "published": 32,
       "pending": 0,
       "rejected": 0,
       "flagged": 0,
-      "ratingSum": 61,
+      "ratingSum": 132,
       "avgRating": 4.1,
+      "starCounts": {
+        "1": 0,
+        "2": 0,
+        "3": 5,
+        "4": 18,
+        "5": 9
+      }
+    },
+    "e1qcs5ik7": {
+      "total": 46,
+      "published": 46,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 192,
+      "avgRating": 4.2,
+      "starCounts": {
+        "1": 0,
+        "2": 2,
+        "3": 5,
+        "4": 22,
+        "5": 17
+      }
+    },
+    "joy-rummy": {
+      "total": 46,
+      "published": 46,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 192,
+      "avgRating": 4.2,
+      "starCounts": {
+        "1": 0,
+        "2": 2,
+        "3": 5,
+        "4": 22,
+        "5": 17
+      }
+    },
+    "to56xasfo": {
+      "total": 66,
+      "published": 66,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 283,
+      "avgRating": 4.3,
+      "starCounts": {
+        "1": 0,
+        "2": 2,
+        "3": 7,
+        "4": 27,
+        "5": 30
+      }
+    },
+    "jaiho-91": {
+      "total": 66,
+      "published": 66,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 283,
+      "avgRating": 4.3,
+      "starCounts": {
+        "1": 0,
+        "2": 2,
+        "3": 7,
+        "4": 27,
+        "5": 30
+      }
+    },
+    "x1mivt2cj": {
+      "total": 45,
+      "published": 45,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 188,
+      "avgRating": 4.2,
       "starCounts": {
         "1": 0,
         "2": 0,
         "3": 3,
-        "4": 8,
-        "5": 4
-      }
-    },
-    "e1qcs5ik7": {
-      "total": 15,
-      "published": 15,
-      "pending": 0,
-      "rejected": 0,
-      "flagged": 0,
-      "ratingSum": 68,
-      "avgRating": 4.5,
-      "starCounts": {
-        "1": 0,
-        "2": 0,
-        "3": 1,
-        "4": 5,
-        "5": 9
-      }
-    },
-    "joy-rummy": {
-      "total": 15,
-      "published": 15,
-      "pending": 0,
-      "rejected": 0,
-      "flagged": 0,
-      "ratingSum": 68,
-      "avgRating": 4.5,
-      "starCounts": {
-        "1": 0,
-        "2": 0,
-        "3": 1,
-        "4": 5,
-        "5": 9
-      }
-    },
-    "to56xasfo": {
-      "total": 15,
-      "published": 15,
-      "pending": 0,
-      "rejected": 0,
-      "flagged": 0,
-      "ratingSum": 61,
-      "avgRating": 4.1,
-      "starCounts": {
-        "1": 0,
-        "2": 1,
-        "3": 2,
-        "4": 7,
-        "5": 5
-      }
-    },
-    "jaiho-91": {
-      "total": 15,
-      "published": 15,
-      "pending": 0,
-      "rejected": 0,
-      "flagged": 0,
-      "ratingSum": 61,
-      "avgRating": 4.1,
-      "starCounts": {
-        "1": 0,
-        "2": 1,
-        "3": 2,
-        "4": 7,
-        "5": 5
-      }
-    },
-    "x1mivt2cj": {
-      "total": 15,
-      "published": 15,
-      "pending": 0,
-      "rejected": 0,
-      "flagged": 0,
-      "ratingSum": 65,
-      "avgRating": 4.3,
-      "starCounts": {
-        "1": 0,
-        "2": 0,
-        "3": 1,
-        "4": 8,
-        "5": 6
+        "4": 31,
+        "5": 11
       }
     },
     "ok-rummy": {
-      "total": 15,
-      "published": 15,
+      "total": 45,
+      "published": 45,
       "pending": 0,
       "rejected": 0,
       "flagged": 0,
-      "ratingSum": 65,
-      "avgRating": 4.3,
+      "ratingSum": 188,
+      "avgRating": 4.2,
       "starCounts": {
         "1": 0,
         "2": 0,
-        "3": 1,
-        "4": 8,
-        "5": 6
+        "3": 3,
+        "4": 31,
+        "5": 11
       }
     },
     "ozhj4pz5s": {
-      "total": 15,
-      "published": 15,
+      "total": 48,
+      "published": 48,
       "pending": 0,
       "rejected": 0,
       "flagged": 0,
-      "ratingSum": 71,
+      "ratingSum": 225,
       "avgRating": 4.7,
       "starCounts": {
         "1": 0,
         "2": 0,
-        "3": 0,
-        "4": 4,
-        "5": 11
+        "3": 1,
+        "4": 13,
+        "5": 34
       }
     },
     "jaiho-slots": {
-      "total": 15,
-      "published": 15,
+      "total": 48,
+      "published": 48,
       "pending": 0,
       "rejected": 0,
       "flagged": 0,
-      "ratingSum": 71,
+      "ratingSum": 225,
       "avgRating": 4.7,
       "starCounts": {
         "1": 0,
         "2": 0,
-        "3": 0,
-        "4": 4,
-        "5": 11
+        "3": 1,
+        "4": 13,
+        "5": 34
       }
     },
     "l7e8oyo9m": {
-      "total": 13,
-      "published": 13,
+      "total": 40,
+      "published": 40,
       "pending": 0,
       "rejected": 0,
       "flagged": 0,
-      "ratingSum": 57,
+      "ratingSum": 175,
       "avgRating": 4.4,
       "starCounts": {
         "1": 0,
         "2": 0,
         "3": 2,
-        "4": 4,
-        "5": 7
+        "4": 21,
+        "5": 17
       }
     },
     "yono-arcade": {
-      "total": 13,
-      "published": 13,
+      "total": 40,
+      "published": 40,
       "pending": 0,
       "rejected": 0,
       "flagged": 0,
-      "ratingSum": 57,
+      "ratingSum": 175,
       "avgRating": 4.4,
       "starCounts": {
         "1": 0,
         "2": 0,
         "3": 2,
-        "4": 4,
-        "5": 7
+        "4": 21,
+        "5": 17
       }
     },
     "jr5xf2b1s": {
-      "total": 15,
-      "published": 15,
+      "total": 46,
+      "published": 46,
       "pending": 0,
       "rejected": 0,
       "flagged": 0,
-      "ratingSum": 64,
-      "avgRating": 4.3,
+      "ratingSum": 222,
+      "avgRating": 4.8,
       "starCounts": {
         "1": 0,
         "2": 0,
         "3": 2,
-        "4": 7,
-        "5": 6
+        "4": 4,
+        "5": 40
       }
     },
     "bingo-101": {
-      "total": 15,
-      "published": 15,
+      "total": 46,
+      "published": 46,
       "pending": 0,
       "rejected": 0,
       "flagged": 0,
-      "ratingSum": 64,
+      "ratingSum": 222,
+      "avgRating": 4.8,
+      "starCounts": {
+        "1": 0,
+        "2": 0,
+        "3": 2,
+        "4": 4,
+        "5": 40
+      }
+    },
+    "08exxq5q9": {
+      "total": 35,
+      "published": 35,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 137,
+      "avgRating": 3.9,
+      "starCounts": {
+        "1": 1,
+        "2": 0,
+        "3": 2,
+        "4": 30,
+        "5": 2
+      }
+    },
+    "abc-rummy": {
+      "total": 35,
+      "published": 35,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 137,
+      "avgRating": 3.9,
+      "starCounts": {
+        "1": 1,
+        "2": 0,
+        "3": 2,
+        "4": 30,
+        "5": 2
+      }
+    },
+    "kc3u0sl2h": {
+      "total": 41,
+      "published": 41,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 167,
+      "avgRating": 4.1,
+      "starCounts": {
+        "1": 0,
+        "2": 0,
+        "3": 2,
+        "4": 34,
+        "5": 5
+      }
+    },
+    "ever-777": {
+      "total": 41,
+      "published": 41,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 167,
+      "avgRating": 4.1,
+      "starCounts": {
+        "1": 0,
+        "2": 0,
+        "3": 2,
+        "4": 34,
+        "5": 5
+      }
+    },
+    "v9ky6l07h": {
+      "total": 42,
+      "published": 42,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 179,
       "avgRating": 4.3,
       "starCounts": {
         "1": 0,
         "2": 0,
-        "3": 2,
-        "4": 7,
-        "5": 6
-      }
-    },
-    "08exxq5q9": {
-      "total": 13,
-      "published": 13,
-      "pending": 0,
-      "rejected": 0,
-      "flagged": 0,
-      "ratingSum": 49,
-      "avgRating": 3.8,
-      "starCounts": {
-        "1": 1,
-        "2": 0,
-        "3": 1,
-        "4": 10,
-        "5": 1
-      }
-    },
-    "abc-rummy": {
-      "total": 13,
-      "published": 13,
-      "pending": 0,
-      "rejected": 0,
-      "flagged": 0,
-      "ratingSum": 49,
-      "avgRating": 3.8,
-      "starCounts": {
-        "1": 1,
-        "2": 0,
-        "3": 1,
-        "4": 10,
-        "5": 1
-      }
-    },
-    "kc3u0sl2h": {
-      "total": 14,
-      "published": 14,
-      "pending": 0,
-      "rejected": 0,
-      "flagged": 0,
-      "ratingSum": 57,
-      "avgRating": 4.1,
-      "starCounts": {
-        "1": 0,
-        "2": 0,
-        "3": 2,
-        "4": 9,
-        "5": 3
-      }
-    },
-    "ever-777": {
-      "total": 14,
-      "published": 14,
-      "pending": 0,
-      "rejected": 0,
-      "flagged": 0,
-      "ratingSum": 57,
-      "avgRating": 4.1,
-      "starCounts": {
-        "1": 0,
-        "2": 0,
-        "3": 2,
-        "4": 9,
-        "5": 3
-      }
-    },
-    "v9ky6l07h": {
-      "total": 15,
-      "published": 15,
-      "pending": 0,
-      "rejected": 0,
-      "flagged": 0,
-      "ratingSum": 67,
-      "avgRating": 4.5,
-      "starCounts": {
-        "1": 0,
-        "2": 0,
-        "3": 2,
-        "4": 4,
-        "5": 9
+        "3": 3,
+        "4": 25,
+        "5": 14
       }
     },
     "love-rummy": {
-      "total": 15,
-      "published": 15,
+      "total": 42,
+      "published": 42,
       "pending": 0,
       "rejected": 0,
       "flagged": 0,
-      "ratingSum": 67,
-      "avgRating": 4.5,
+      "ratingSum": 179,
+      "avgRating": 4.3,
       "starCounts": {
         "1": 0,
         "2": 0,
-        "3": 2,
-        "4": 4,
-        "5": 9
+        "3": 3,
+        "4": 25,
+        "5": 14
       }
     },
     "0jfvh7lrx": {
-      "total": 8,
-      "published": 8,
+      "total": 36,
+      "published": 36,
       "pending": 0,
       "rejected": 0,
       "flagged": 0,
-      "ratingSum": 36,
-      "avgRating": 4.5,
+      "ratingSum": 164,
+      "avgRating": 4.6,
       "starCounts": {
         "1": 0,
         "2": 0,
         "3": 0,
-        "4": 4,
-        "5": 4
+        "4": 16,
+        "5": 20
       }
     },
     "share-slots": {
-      "total": 8,
-      "published": 8,
+      "total": 36,
+      "published": 36,
       "pending": 0,
       "rejected": 0,
       "flagged": 0,
-      "ratingSum": 36,
-      "avgRating": 4.5,
+      "ratingSum": 164,
+      "avgRating": 4.6,
       "starCounts": {
         "1": 0,
         "2": 0,
         "3": 0,
-        "4": 4,
-        "5": 4
+        "4": 16,
+        "5": 20
       }
     },
     "89d79z398": {
-      "total": 8,
-      "published": 8,
+      "total": 11,
+      "published": 11,
       "pending": 0,
       "rejected": 0,
       "flagged": 0,
-      "ratingSum": 33,
+      "ratingSum": 45,
       "avgRating": 4.1,
       "starCounts": {
         "1": 0,
         "2": 0,
         "3": 2,
-        "4": 3,
+        "4": 6,
         "5": 3
       }
     },
     "yono-vip": {
-      "total": 8,
-      "published": 8,
+      "total": 11,
+      "published": 11,
       "pending": 0,
       "rejected": 0,
       "flagged": 0,
-      "ratingSum": 33,
+      "ratingSum": 45,
       "avgRating": 4.1,
       "starCounts": {
         "1": 0,
         "2": 0,
         "3": 2,
-        "4": 3,
+        "4": 6,
         "5": 3
       }
     },
     "m6bwb6cnb": {
-      "total": 8,
-      "published": 8,
+      "total": 35,
+      "published": 35,
       "pending": 0,
       "rejected": 0,
       "flagged": 0,
-      "ratingSum": 32,
+      "ratingSum": 140,
       "avgRating": 4,
       "starCounts": {
         "1": 0,
         "2": 0,
-        "3": 2,
-        "4": 4,
-        "5": 2
+        "3": 3,
+        "4": 29,
+        "5": 3
       }
     },
     "maha-games": {
-      "total": 8,
-      "published": 8,
+      "total": 35,
+      "published": 35,
       "pending": 0,
       "rejected": 0,
       "flagged": 0,
-      "ratingSum": 32,
+      "ratingSum": 140,
       "avgRating": 4,
       "starCounts": {
         "1": 0,
         "2": 0,
-        "3": 2,
-        "4": 4,
-        "5": 2
+        "3": 3,
+        "4": 29,
+        "5": 3
       }
     },
     "y7lefyq14": {
-      "total": 8,
-      "published": 8,
+      "total": 36,
+      "published": 36,
       "pending": 0,
       "rejected": 0,
       "flagged": 0,
-      "ratingSum": 30,
-      "avgRating": 3.8,
+      "ratingSum": 133,
+      "avgRating": 3.7,
       "starCounts": {
         "1": 0,
         "2": 1,
-        "3": 1,
-        "4": 5,
-        "5": 1
+        "3": 11,
+        "4": 22,
+        "5": 2
       }
     },
     "rummy-ludo": {
-      "total": 8,
-      "published": 8,
+      "total": 36,
+      "published": 36,
       "pending": 0,
       "rejected": 0,
       "flagged": 0,
-      "ratingSum": 30,
-      "avgRating": 3.8,
+      "ratingSum": 133,
+      "avgRating": 3.7,
       "starCounts": {
         "1": 0,
         "2": 1,
-        "3": 1,
-        "4": 5,
-        "5": 1
+        "3": 11,
+        "4": 22,
+        "5": 2
       }
     },
     "lzcn7ehst": {
-      "total": 8,
-      "published": 8,
+      "total": 35,
+      "published": 35,
       "pending": 0,
       "rejected": 0,
       "flagged": 0,
-      "ratingSum": 38,
-      "avgRating": 4.8,
+      "ratingSum": 172,
+      "avgRating": 4.9,
       "starCounts": {
         "1": 0,
         "2": 0,
         "3": 0,
-        "4": 2,
-        "5": 6
+        "4": 3,
+        "5": 32
       }
     },
     "789-jackports": {
-      "total": 8,
-      "published": 8,
+      "total": 35,
+      "published": 35,
       "pending": 0,
       "rejected": 0,
       "flagged": 0,
-      "ratingSum": 38,
-      "avgRating": 4.8,
+      "ratingSum": 172,
+      "avgRating": 4.9,
       "starCounts": {
         "1": 0,
         "2": 0,
         "3": 0,
-        "4": 2,
-        "5": 6
+        "4": 3,
+        "5": 32
       }
     },
     "jl9bx9llw": {
-      "total": 9,
-      "published": 9,
+      "total": 34,
+      "published": 34,
       "pending": 0,
       "rejected": 0,
       "flagged": 0,
-      "ratingSum": 41,
-      "avgRating": 4.6,
+      "ratingSum": 140,
+      "avgRating": 4.1,
       "starCounts": {
-        "1": 0,
-        "2": 0,
-        "3": 0,
+        "1": 3,
+        "2": 2,
+        "3": 4,
         "4": 4,
-        "5": 5
+        "5": 21
       }
     },
     "777-game": {
-      "total": 9,
-      "published": 9,
+      "total": 34,
+      "published": 34,
       "pending": 0,
       "rejected": 0,
       "flagged": 0,
-      "ratingSum": 41,
-      "avgRating": 4.6,
+      "ratingSum": 140,
+      "avgRating": 4.1,
       "starCounts": {
-        "1": 0,
-        "2": 0,
-        "3": 0,
+        "1": 3,
+        "2": 2,
+        "3": 4,
         "4": 4,
-        "5": 5
+        "5": 21
       }
     },
     "dttfvdp67": {
-      "total": 8,
-      "published": 8,
+      "total": 24,
+      "published": 24,
       "pending": 0,
       "rejected": 0,
       "flagged": 0,
-      "ratingSum": 35,
-      "avgRating": 4.4,
+      "ratingSum": 104,
+      "avgRating": 4.3,
       "starCounts": {
         "1": 0,
-        "2": 0,
-        "3": 0,
-        "4": 5,
-        "5": 3
+        "2": 1,
+        "3": 1,
+        "4": 11,
+        "5": 11
       }
     },
     "baccarist": {
-      "total": 8,
-      "published": 8,
+      "total": 24,
+      "published": 24,
       "pending": 0,
       "rejected": 0,
       "flagged": 0,
-      "ratingSum": 35,
-      "avgRating": 4.4,
+      "ratingSum": 104,
+      "avgRating": 4.3,
       "starCounts": {
         "1": 0,
-        "2": 0,
-        "3": 0,
-        "4": 5,
-        "5": 3
+        "2": 1,
+        "3": 1,
+        "4": 11,
+        "5": 11
       }
     },
     "3h5w608rt": {
-      "total": 8,
-      "published": 8,
+      "total": 23,
+      "published": 23,
       "pending": 0,
       "rejected": 0,
       "flagged": 0,
-      "ratingSum": 37,
-      "avgRating": 4.6,
+      "ratingSum": 103,
+      "avgRating": 4.5,
       "starCounts": {
         "1": 0,
-        "2": 0,
-        "3": 0,
-        "4": 3,
-        "5": 5
+        "2": 1,
+        "3": 1,
+        "4": 7,
+        "5": 14
       }
     },
     "solitaire": {
-      "total": 8,
-      "published": 8,
+      "total": 23,
+      "published": 23,
       "pending": 0,
       "rejected": 0,
       "flagged": 0,
-      "ratingSum": 37,
-      "avgRating": 4.6,
+      "ratingSum": 103,
+      "avgRating": 4.5,
       "starCounts": {
         "1": 0,
-        "2": 0,
-        "3": 0,
-        "4": 3,
-        "5": 5
+        "2": 1,
+        "3": 1,
+        "4": 7,
+        "5": 14
       }
     },
     "ne1n96k01": {
-      "total": 8,
-      "published": 8,
+      "total": 23,
+      "published": 23,
       "pending": 0,
       "rejected": 0,
       "flagged": 0,
-      "ratingSum": 36,
-      "avgRating": 4.5,
+      "ratingSum": 99,
+      "avgRating": 4.3,
       "starCounts": {
-        "1": 0,
-        "2": 0,
+        "1": 1,
+        "2": 1,
         "3": 0,
-        "4": 4,
-        "5": 4
+        "4": 9,
+        "5": 12
       }
     },
     "vita-mahjong": {
-      "total": 8,
-      "published": 8,
+      "total": 23,
+      "published": 23,
       "pending": 0,
       "rejected": 0,
       "flagged": 0,
-      "ratingSum": 36,
-      "avgRating": 4.5,
+      "ratingSum": 99,
+      "avgRating": 4.3,
       "starCounts": {
-        "1": 0,
-        "2": 0,
+        "1": 1,
+        "2": 1,
         "3": 0,
-        "4": 4,
-        "5": 4
+        "4": 9,
+        "5": 12
       }
     },
     "0w7b3vc4p": {
-      "total": 14,
-      "published": 14,
+      "total": 41,
+      "published": 41,
       "pending": 0,
       "rejected": 0,
       "flagged": 0,
-      "ratingSum": 57,
-      "avgRating": 4.1,
+      "ratingSum": 162,
+      "avgRating": 4,
       "starCounts": {
         "1": 0,
-        "2": 0,
-        "3": 4,
-        "4": 5,
-        "5": 5
+        "2": 1,
+        "3": 7,
+        "4": 26,
+        "5": 7
       }
     },
     "gold-rummy": {
-      "total": 14,
-      "published": 14,
+      "total": 41,
+      "published": 41,
       "pending": 0,
       "rejected": 0,
       "flagged": 0,
-      "ratingSum": 57,
-      "avgRating": 4.1,
+      "ratingSum": 162,
+      "avgRating": 4,
       "starCounts": {
         "1": 0,
-        "2": 0,
-        "3": 4,
-        "4": 5,
-        "5": 5
+        "2": 1,
+        "3": 7,
+        "4": 26,
+        "5": 7
       }
     },
     "vm84dmv3k": {
-      "total": 6,
-      "published": 6,
+      "total": 36,
+      "published": 36,
       "pending": 0,
       "rejected": 0,
       "flagged": 0,
-      "ratingSum": 25,
-      "avgRating": 4.2,
-      "starCounts": {
-        "1": 0,
-        "2": 1,
-        "3": 0,
-        "4": 2,
-        "5": 3
-      }
-    },
-    "dhan-game": {
-      "total": 6,
-      "published": 6,
-      "pending": 0,
-      "rejected": 0,
-      "flagged": 0,
-      "ratingSum": 25,
-      "avgRating": 4.2,
-      "starCounts": {
-        "1": 0,
-        "2": 1,
-        "3": 0,
-        "4": 2,
-        "5": 3
-      }
-    },
-    "83kr7f5cx": {
-      "total": 8,
-      "published": 8,
-      "pending": 0,
-      "rejected": 0,
-      "flagged": 0,
-      "ratingSum": 37,
-      "avgRating": 4.6,
-      "starCounts": {
-        "1": 0,
-        "2": 0,
-        "3": 0,
-        "4": 3,
-        "5": 5
-      }
-    },
-    "yono-games": {
-      "total": 8,
-      "published": 8,
-      "pending": 0,
-      "rejected": 0,
-      "flagged": 0,
-      "ratingSum": 37,
-      "avgRating": 4.6,
-      "starCounts": {
-        "1": 0,
-        "2": 0,
-        "3": 0,
-        "4": 3,
-        "5": 5
-      }
-    },
-    "syq9cwkda": {
-      "total": 8,
-      "published": 8,
-      "pending": 0,
-      "rejected": 0,
-      "flagged": 0,
-      "ratingSum": 36,
-      "avgRating": 4.5,
-      "starCounts": {
-        "1": 0,
-        "2": 0,
-        "3": 0,
-        "4": 4,
-        "5": 4
-      }
-    },
-    "yono-rummy": {
-      "total": 8,
-      "published": 8,
-      "pending": 0,
-      "rejected": 0,
-      "flagged": 0,
-      "ratingSum": 36,
-      "avgRating": 4.5,
-      "starCounts": {
-        "1": 0,
-        "2": 0,
-        "3": 0,
-        "4": 4,
-        "5": 4
-      }
-    },
-    "x4zbfgc7f": {
-      "total": 5,
-      "published": 5,
-      "pending": 0,
-      "rejected": 0,
-      "flagged": 0,
-      "ratingSum": 22,
-      "avgRating": 4.4,
-      "starCounts": {
-        "1": 0,
-        "2": 0,
-        "3": 1,
-        "4": 1,
-        "5": 3
-      }
-    },
-    "spin-777": {
-      "total": 5,
-      "published": 5,
-      "pending": 0,
-      "rejected": 0,
-      "flagged": 0,
-      "ratingSum": 22,
-      "avgRating": 4.4,
-      "starCounts": {
-        "1": 0,
-        "2": 0,
-        "3": 1,
-        "4": 1,
-        "5": 3
-      }
-    },
-    "pdwnq0nu8": {
-      "total": 8,
-      "published": 8,
-      "pending": 0,
-      "rejected": 0,
-      "flagged": 0,
-      "ratingSum": 36,
-      "avgRating": 4.5,
-      "starCounts": {
-        "1": 0,
-        "2": 0,
-        "3": 0,
-        "4": 4,
-        "5": 4
-      }
-    },
-    "boss-rummy": {
-      "total": 8,
-      "published": 8,
-      "pending": 0,
-      "rejected": 0,
-      "flagged": 0,
-      "ratingSum": 36,
-      "avgRating": 4.5,
-      "starCounts": {
-        "1": 0,
-        "2": 0,
-        "3": 0,
-        "4": 4,
-        "5": 4
-      }
-    },
-    "3m2tlug3g": {
-      "total": 8,
-      "published": 8,
-      "pending": 0,
-      "rejected": 0,
-      "flagged": 0,
-      "ratingSum": 32,
+      "ratingSum": 145,
       "avgRating": 4,
       "starCounts": {
         "1": 0,
         "2": 1,
         "3": 1,
-        "4": 3,
+        "4": 30,
+        "5": 4
+      }
+    },
+    "dhan-game": {
+      "total": 36,
+      "published": 36,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 145,
+      "avgRating": 4,
+      "starCounts": {
+        "1": 0,
+        "2": 1,
+        "3": 1,
+        "4": 30,
+        "5": 4
+      }
+    },
+    "83kr7f5cx": {
+      "total": 33,
+      "published": 33,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 152,
+      "avgRating": 4.6,
+      "starCounts": {
+        "1": 0,
+        "2": 0,
+        "3": 0,
+        "4": 13,
+        "5": 20
+      }
+    },
+    "yono-games": {
+      "total": 33,
+      "published": 33,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 152,
+      "avgRating": 4.6,
+      "starCounts": {
+        "1": 0,
+        "2": 0,
+        "3": 0,
+        "4": 13,
+        "5": 20
+      }
+    },
+    "syq9cwkda": {
+      "total": 35,
+      "published": 35,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 160,
+      "avgRating": 4.6,
+      "starCounts": {
+        "1": 0,
+        "2": 0,
+        "3": 0,
+        "4": 15,
+        "5": 20
+      }
+    },
+    "yono-rummy": {
+      "total": 35,
+      "published": 35,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 160,
+      "avgRating": 4.6,
+      "starCounts": {
+        "1": 0,
+        "2": 0,
+        "3": 0,
+        "4": 15,
+        "5": 20
+      }
+    },
+    "x4zbfgc7f": {
+      "total": 17,
+      "published": 17,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 75,
+      "avgRating": 4.4,
+      "starCounts": {
+        "1": 0,
+        "2": 0,
+        "3": 1,
+        "4": 8,
+        "5": 8
+      }
+    },
+    "spin-777": {
+      "total": 17,
+      "published": 17,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 75,
+      "avgRating": 4.4,
+      "starCounts": {
+        "1": 0,
+        "2": 0,
+        "3": 1,
+        "4": 8,
+        "5": 8
+      }
+    },
+    "pdwnq0nu8": {
+      "total": 21,
+      "published": 21,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 98,
+      "avgRating": 4.7,
+      "starCounts": {
+        "1": 0,
+        "2": 0,
+        "3": 0,
+        "4": 7,
+        "5": 14
+      }
+    },
+    "boss-rummy": {
+      "total": 21,
+      "published": 21,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 98,
+      "avgRating": 4.7,
+      "starCounts": {
+        "1": 0,
+        "2": 0,
+        "3": 0,
+        "4": 7,
+        "5": 14
+      }
+    },
+    "3m2tlug3g": {
+      "total": 20,
+      "published": 20,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 80,
+      "avgRating": 4,
+      "starCounts": {
+        "1": 0,
+        "2": 1,
+        "3": 1,
+        "4": 15,
         "5": 3
       }
     },
     "gogo-rummy": {
-      "total": 8,
-      "published": 8,
+      "total": 20,
+      "published": 20,
       "pending": 0,
       "rejected": 0,
       "flagged": 0,
-      "ratingSum": 32,
+      "ratingSum": 80,
       "avgRating": 4,
       "starCounts": {
         "1": 0,
         "2": 1,
         "3": 1,
-        "4": 3,
+        "4": 15,
         "5": 3
       }
     },
     "fuma9mbmc": {
-      "total": 8,
-      "published": 8,
+      "total": 21,
+      "published": 21,
       "pending": 0,
       "rejected": 0,
       "flagged": 0,
-      "ratingSum": 33,
-      "avgRating": 4.1,
+      "ratingSum": 88,
+      "avgRating": 4.2,
       "starCounts": {
         "1": 0,
         "2": 0,
         "3": 2,
-        "4": 3,
-        "5": 3
+        "4": 13,
+        "5": 6
       }
     },
     "rummy-888": {
-      "total": 8,
-      "published": 8,
+      "total": 21,
+      "published": 21,
       "pending": 0,
       "rejected": 0,
       "flagged": 0,
-      "ratingSum": 33,
-      "avgRating": 4.1,
+      "ratingSum": 88,
+      "avgRating": 4.2,
       "starCounts": {
         "1": 0,
         "2": 0,
         "3": 2,
-        "4": 3,
-        "5": 3
+        "4": 13,
+        "5": 6
       }
     },
     "h68oygebw": {
-      "total": 8,
-      "published": 8,
+      "total": 20,
+      "published": 20,
       "pending": 0,
       "rejected": 0,
       "flagged": 0,
-      "ratingSum": 32,
+      "ratingSum": 80,
       "avgRating": 4,
       "starCounts": {
         "1": 0,
         "2": 0,
         "3": 1,
-        "4": 6,
+        "4": 18,
         "5": 1
       }
     },
     "win-rummy": {
+      "total": 20,
+      "published": 20,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 80,
+      "avgRating": 4,
+      "starCounts": {
+        "1": 0,
+        "2": 0,
+        "3": 1,
+        "4": 18,
+        "5": 1
+      }
+    },
+    "fil7vo6d8": {
+      "total": 30,
+      "published": 30,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 137,
+      "avgRating": 4.6,
+      "starCounts": {
+        "1": 0,
+        "2": 1,
+        "3": 0,
+        "4": 10,
+        "5": 19
+      }
+    },
+    "a23-rummy": {
+      "total": 30,
+      "published": 30,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 137,
+      "avgRating": 4.6,
+      "starCounts": {
+        "1": 0,
+        "2": 1,
+        "3": 0,
+        "4": 10,
+        "5": 19
+      }
+    },
+    "2fpshclmr": {
+      "total": 38,
+      "published": 38,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 138,
+      "avgRating": 3.6,
+      "starCounts": {
+        "1": 0,
+        "2": 3,
+        "3": 16,
+        "4": 11,
+        "5": 8
+      }
+    },
+    "roz-rummy": {
+      "total": 38,
+      "published": 38,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 138,
+      "avgRating": 3.6,
+      "starCounts": {
+        "1": 0,
+        "2": 3,
+        "3": 16,
+        "4": 11,
+        "5": 8
+      }
+    },
+    "2ovzpzjxy": {
+      "total": 34,
+      "published": 34,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 146,
+      "avgRating": 4.3,
+      "starCounts": {
+        "1": 1,
+        "2": 2,
+        "3": 1,
+        "4": 12,
+        "5": 18
+      }
+    },
+    "rum-rummy": {
+      "total": 34,
+      "published": 34,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 146,
+      "avgRating": 4.3,
+      "starCounts": {
+        "1": 1,
+        "2": 2,
+        "3": 1,
+        "4": 12,
+        "5": 18
+      }
+    },
+    "7rk45110u": {
+      "total": 29,
+      "published": 29,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 107,
+      "avgRating": 3.7,
+      "starCounts": {
+        "1": 0,
+        "2": 0,
+        "3": 11,
+        "4": 16,
+        "5": 2
+      }
+    },
+    "indian-rummy-fun": {
+      "total": 29,
+      "published": 29,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 107,
+      "avgRating": 3.7,
+      "starCounts": {
+        "1": 0,
+        "2": 0,
+        "3": 11,
+        "4": 16,
+        "5": 2
+      }
+    },
+    "ealj6s0fm": {
+      "total": 11,
+      "published": 11,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 43,
+      "avgRating": 3.9,
+      "starCounts": {
+        "1": 0,
+        "2": 0,
+        "3": 3,
+        "4": 6,
+        "5": 2
+      }
+    },
+    "kuku-tv": {
+      "total": 11,
+      "published": 11,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 43,
+      "avgRating": 3.9,
+      "starCounts": {
+        "1": 0,
+        "2": 0,
+        "3": 3,
+        "4": 6,
+        "5": 2
+      }
+    },
+    "zadbjikq9": {
+      "total": 10,
+      "published": 10,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 44,
+      "avgRating": 4.4,
+      "starCounts": {
+        "1": 0,
+        "2": 0,
+        "3": 1,
+        "4": 4,
+        "5": 5
+      }
+    },
+    "amazon-mx-player": {
+      "total": 10,
+      "published": 10,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 44,
+      "avgRating": 4.4,
+      "starCounts": {
+        "1": 0,
+        "2": 0,
+        "3": 1,
+        "4": 4,
+        "5": 5
+      }
+    },
+    "nlg9zi69u": {
+      "total": 10,
+      "published": 10,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 40,
+      "avgRating": 4,
+      "starCounts": {
+        "1": 0,
+        "2": 0,
+        "3": 3,
+        "4": 4,
+        "5": 3
+      }
+    },
+    "jiocinema": {
+      "total": 10,
+      "published": 10,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 40,
+      "avgRating": 4,
+      "starCounts": {
+        "1": 0,
+        "2": 0,
+        "3": 3,
+        "4": 4,
+        "5": 3
+      }
+    },
+    "i6wdxhzyj": {
+      "total": 11,
+      "published": 11,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 45,
+      "avgRating": 4.1,
+      "starCounts": {
+        "1": 0,
+        "2": 0,
+        "3": 2,
+        "4": 6,
+        "5": 3
+      }
+    },
+    "jiohotstar": {
+      "total": 11,
+      "published": 11,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 45,
+      "avgRating": 4.1,
+      "starCounts": {
+        "1": 0,
+        "2": 0,
+        "3": 2,
+        "4": 6,
+        "5": 3
+      }
+    },
+    "hmxpnxb1p": {
+      "total": 8,
+      "published": 8,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 33,
+      "avgRating": 4.1,
+      "starCounts": {
+        "1": 1,
+        "2": 0,
+        "3": 0,
+        "4": 3,
+        "5": 4
+      }
+    },
+    "zee5": {
+      "total": 8,
+      "published": 8,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 33,
+      "avgRating": 4.1,
+      "starCounts": {
+        "1": 1,
+        "2": 0,
+        "3": 0,
+        "4": 3,
+        "5": 4
+      }
+    },
+    "t9hpec9dr": {
+      "total": 8,
+      "published": 8,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 26,
+      "avgRating": 3.3,
+      "starCounts": {
+        "1": 0,
+        "2": 1,
+        "3": 5,
+        "4": 1,
+        "5": 1
+      }
+    },
+    "sonyliv": {
+      "total": 8,
+      "published": 8,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 26,
+      "avgRating": 3.3,
+      "starCounts": {
+        "1": 0,
+        "2": 1,
+        "3": 5,
+        "4": 1,
+        "5": 1
+      }
+    },
+    "1ewtz4qzq": {
+      "total": 11,
+      "published": 11,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 40,
+      "avgRating": 3.6,
+      "starCounts": {
+        "1": 1,
+        "2": 0,
+        "3": 2,
+        "4": 7,
+        "5": 1
+      }
+    },
+    "reelshort": {
+      "total": 11,
+      "published": 11,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 40,
+      "avgRating": 3.6,
+      "starCounts": {
+        "1": 1,
+        "2": 0,
+        "3": 2,
+        "4": 7,
+        "5": 1
+      }
+    },
+    "o66fm4o31": {
+      "total": 8,
+      "published": 8,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 32,
+      "avgRating": 4,
+      "starCounts": {
+        "1": 1,
+        "2": 0,
+        "3": 0,
+        "4": 4,
+        "5": 3
+      }
+    },
+    "dramabox": {
+      "total": 8,
+      "published": 8,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 32,
+      "avgRating": 4,
+      "starCounts": {
+        "1": 1,
+        "2": 0,
+        "3": 0,
+        "4": 4,
+        "5": 3
+      }
+    },
+    "v6pbym9lq": {
+      "total": 8,
+      "published": 8,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 27,
+      "avgRating": 3.4,
+      "starCounts": {
+        "1": 1,
+        "2": 1,
+        "3": 1,
+        "4": 4,
+        "5": 1
+      }
+    },
+    "shortmax": {
+      "total": 8,
+      "published": 8,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 27,
+      "avgRating": 3.4,
+      "starCounts": {
+        "1": 1,
+        "2": 1,
+        "3": 1,
+        "4": 4,
+        "5": 1
+      }
+    },
+    "eeep4g0ok": {
+      "total": 11,
+      "published": 11,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 50,
+      "avgRating": 4.5,
+      "starCounts": {
+        "1": 0,
+        "2": 0,
+        "3": 0,
+        "4": 5,
+        "5": 6
+      }
+    },
+    "pocket-tv": {
+      "total": 11,
+      "published": 11,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 50,
+      "avgRating": 4.5,
+      "starCounts": {
+        "1": 0,
+        "2": 0,
+        "3": 0,
+        "4": 5,
+        "5": 6
+      }
+    },
+    "68eyzcidq": {
+      "total": 8,
+      "published": 8,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 37,
+      "avgRating": 4.6,
+      "starCounts": {
+        "1": 0,
+        "2": 0,
+        "3": 0,
+        "4": 3,
+        "5": 5
+      }
+    },
+    "goodshort": {
+      "total": 8,
+      "published": 8,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 37,
+      "avgRating": 4.6,
+      "starCounts": {
+        "1": 0,
+        "2": 0,
+        "3": 0,
+        "4": 3,
+        "5": 5
+      }
+    },
+    "kawv98sia": {
+      "total": 8,
+      "published": 8,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 27,
+      "avgRating": 3.4,
+      "starCounts": {
+        "1": 1,
+        "2": 2,
+        "3": 1,
+        "4": 1,
+        "5": 3
+      }
+    },
+    "tubi-tv": {
+      "total": 8,
+      "published": 8,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 27,
+      "avgRating": 3.4,
+      "starCounts": {
+        "1": 1,
+        "2": 2,
+        "3": 1,
+        "4": 1,
+        "5": 3
+      }
+    },
+    "ia8dnjrtm": {
+      "total": 8,
+      "published": 8,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 35,
+      "avgRating": 4.4,
+      "starCounts": {
+        "1": 0,
+        "2": 1,
+        "3": 0,
+        "4": 2,
+        "5": 5
+      }
+    },
+    "pluto-tv": {
+      "total": 8,
+      "published": 8,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 35,
+      "avgRating": 4.4,
+      "starCounts": {
+        "1": 0,
+        "2": 1,
+        "3": 0,
+        "4": 2,
+        "5": 5
+      }
+    },
+    "21d7p841w": {
+      "total": 7,
+      "published": 7,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 29,
+      "avgRating": 4.1,
+      "starCounts": {
+        "1": 0,
+        "2": 0,
+        "3": 1,
+        "4": 4,
+        "5": 2
+      }
+    },
+    "netflix": {
+      "total": 7,
+      "published": 7,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 29,
+      "avgRating": 4.1,
+      "starCounts": {
+        "1": 0,
+        "2": 0,
+        "3": 1,
+        "4": 4,
+        "5": 2
+      }
+    },
+    "5tqvyd8xr": {
+      "total": 8,
+      "published": 8,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 39,
+      "avgRating": 4.9,
+      "starCounts": {
+        "1": 0,
+        "2": 0,
+        "3": 0,
+        "4": 1,
+        "5": 7
+      }
+    },
+    "kanopy": {
+      "total": 8,
+      "published": 8,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 39,
+      "avgRating": 4.9,
+      "starCounts": {
+        "1": 0,
+        "2": 0,
+        "3": 0,
+        "4": 1,
+        "5": 7
+      }
+    },
+    "dn5t1cy93": {
+      "total": 8,
+      "published": 8,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 37,
+      "avgRating": 4.6,
+      "starCounts": {
+        "1": 0,
+        "2": 0,
+        "3": 0,
+        "4": 3,
+        "5": 5
+      }
+    },
+    "aha": {
+      "total": 8,
+      "published": 8,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 37,
+      "avgRating": 4.6,
+      "starCounts": {
+        "1": 0,
+        "2": 0,
+        "3": 0,
+        "4": 3,
+        "5": 5
+      }
+    },
+    "f93x2e2oh": {
+      "total": 8,
+      "published": 8,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 38,
+      "avgRating": 4.8,
+      "starCounts": {
+        "1": 0,
+        "2": 0,
+        "3": 0,
+        "4": 2,
+        "5": 6
+      }
+    },
+    "hoichoi": {
+      "total": 8,
+      "published": 8,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 38,
+      "avgRating": 4.8,
+      "starCounts": {
+        "1": 0,
+        "2": 0,
+        "3": 0,
+        "4": 2,
+        "5": 6
+      }
+    },
+    "ucqwvnxf9": {
+      "total": 8,
+      "published": 8,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 30,
+      "avgRating": 3.8,
+      "starCounts": {
+        "1": 0,
+        "2": 0,
+        "3": 3,
+        "4": 4,
+        "5": 1
+      }
+    },
+    "sun-nxt": {
+      "total": 8,
+      "published": 8,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 30,
+      "avgRating": 3.8,
+      "starCounts": {
+        "1": 0,
+        "2": 0,
+        "3": 3,
+        "4": 4,
+        "5": 1
+      }
+    },
+    "0hj4fm6zm": {
+      "total": 26,
+      "published": 26,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 102,
+      "avgRating": 3.9,
+      "starCounts": {
+        "1": 0,
+        "2": 0,
+        "3": 3,
+        "4": 22,
+        "5": 1
+      }
+    },
+    "jaiho-arcade": {
+      "total": 26,
+      "published": 26,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 102,
+      "avgRating": 3.9,
+      "starCounts": {
+        "1": 0,
+        "2": 0,
+        "3": 3,
+        "4": 22,
+        "5": 1
+      }
+    },
+    "rer0jsbkw": {
+      "total": 20,
+      "published": 20,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 86,
+      "avgRating": 4.3,
+      "starCounts": {
+        "1": 0,
+        "2": 0,
+        "3": 1,
+        "4": 12,
+        "5": 7
+      }
+    },
+    "rumble-rummy": {
+      "total": 20,
+      "published": 20,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 86,
+      "avgRating": 4.3,
+      "starCounts": {
+        "1": 0,
+        "2": 0,
+        "3": 1,
+        "4": 12,
+        "5": 7
+      }
+    },
+    "us9ki7awa": {
+      "total": 26,
+      "published": 26,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 120,
+      "avgRating": 4.6,
+      "starCounts": {
+        "1": 0,
+        "2": 0,
+        "3": 1,
+        "4": 8,
+        "5": 17
+      }
+    },
+    "spin-winner": {
+      "total": 26,
+      "published": 26,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 120,
+      "avgRating": 4.6,
+      "starCounts": {
+        "1": 0,
+        "2": 0,
+        "3": 1,
+        "4": 8,
+        "5": 17
+      }
+    },
+    "quyol591v": {
+      "total": 20,
+      "published": 20,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 83,
+      "avgRating": 4.2,
+      "starCounts": {
+        "1": 0,
+        "2": 0,
+        "3": 2,
+        "4": 13,
+        "5": 5
+      }
+    },
+    "max-rummy": {
+      "total": 20,
+      "published": 20,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 83,
+      "avgRating": 4.2,
+      "starCounts": {
+        "1": 0,
+        "2": 0,
+        "3": 2,
+        "4": 13,
+        "5": 5
+      }
+    },
+    "mmlo06ttq": {
+      "total": 12,
+      "published": 12,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 53,
+      "avgRating": 4.4,
+      "starCounts": {
+        "1": 0,
+        "2": 0,
+        "3": 0,
+        "4": 7,
+        "5": 5
+      }
+    },
+    "slots-winner": {
+      "total": 12,
+      "published": 12,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 53,
+      "avgRating": 4.4,
+      "starCounts": {
+        "1": 0,
+        "2": 0,
+        "3": 0,
+        "4": 7,
+        "5": 5
+      }
+    },
+    "3h6d8psbv": {
+      "total": 26,
+      "published": 26,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 109,
+      "avgRating": 4.2,
+      "starCounts": {
+        "1": 0,
+        "2": 1,
+        "3": 1,
+        "4": 16,
+        "5": 8
+      }
+    },
+    "top-rummy": {
+      "total": 26,
+      "published": 26,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 109,
+      "avgRating": 4.2,
+      "starCounts": {
+        "1": 0,
+        "2": 1,
+        "3": 1,
+        "4": 16,
+        "5": 8
+      }
+    },
+    "kd22lrkf7": {
+      "total": 15,
+      "published": 15,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 60,
+      "avgRating": 4,
+      "starCounts": {
+        "1": 0,
+        "2": 1,
+        "3": 2,
+        "4": 8,
+        "5": 4
+      }
+    },
+    "yn-777": {
+      "total": 15,
+      "published": 15,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 60,
+      "avgRating": 4,
+      "starCounts": {
+        "1": 0,
+        "2": 1,
+        "3": 2,
+        "4": 8,
+        "5": 4
+      }
+    },
+    "8l6bntkan": {
+      "total": 19,
+      "published": 19,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 83,
+      "avgRating": 4.4,
+      "starCounts": {
+        "1": 0,
+        "2": 0,
+        "3": 0,
+        "4": 12,
+        "5": 7
+      }
+    },
+    "slots-spin": {
+      "total": 19,
+      "published": 19,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 83,
+      "avgRating": 4.4,
+      "starCounts": {
+        "1": 0,
+        "2": 0,
+        "3": 0,
+        "4": 12,
+        "5": 7
+      }
+    },
+    "slwaub6xq": {
+      "total": 30,
+      "published": 30,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 127,
+      "avgRating": 4.2,
+      "starCounts": {
+        "1": 0,
+        "2": 0,
+        "3": 0,
+        "4": 23,
+        "5": 7
+      }
+    },
+    "hindi-777": {
+      "total": 30,
+      "published": 30,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 127,
+      "avgRating": 4.2,
+      "starCounts": {
+        "1": 0,
+        "2": 0,
+        "3": 0,
+        "4": 23,
+        "5": 7
+      }
+    },
+    "yvbexd7hf": {
+      "total": 24,
+      "published": 24,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 102,
+      "avgRating": 4.3,
+      "starCounts": {
+        "1": 0,
+        "2": 0,
+        "3": 1,
+        "4": 16,
+        "5": 7
+      }
+    },
+    "mbm-bet": {
+      "total": 24,
+      "published": 24,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 102,
+      "avgRating": 4.3,
+      "starCounts": {
+        "1": 0,
+        "2": 0,
+        "3": 1,
+        "4": 16,
+        "5": 7
+      }
+    },
+    "u7oaxe0s6": {
+      "total": 29,
+      "published": 29,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 116,
+      "avgRating": 4,
+      "starCounts": {
+        "1": 0,
+        "2": 0,
+        "3": 0,
+        "4": 29,
+        "5": 0
+      }
+    },
+    "yono-slots": {
+      "total": 29,
+      "published": 29,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 116,
+      "avgRating": 4,
+      "starCounts": {
+        "1": 0,
+        "2": 0,
+        "3": 0,
+        "4": 29,
+        "5": 0
+      }
+    },
+    "f0sqh5al8": {
+      "total": 39,
+      "published": 39,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 166,
+      "avgRating": 4.3,
+      "starCounts": {
+        "1": 0,
+        "2": 0,
+        "3": 3,
+        "4": 23,
+        "5": 13
+      }
+    },
+    "spin-101": {
+      "total": 39,
+      "published": 39,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 166,
+      "avgRating": 4.3,
+      "starCounts": {
+        "1": 0,
+        "2": 0,
+        "3": 3,
+        "4": 23,
+        "5": 13
+      }
+    },
+    "xolpd8mad": {
+      "total": 38,
+      "published": 38,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 154,
+      "avgRating": 4.1,
+      "starCounts": {
+        "1": 0,
+        "2": 1,
+        "3": 3,
+        "4": 27,
+        "5": 7
+      }
+    },
+    "jaiho-spin": {
+      "total": 38,
+      "published": 38,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 154,
+      "avgRating": 4.1,
+      "starCounts": {
+        "1": 0,
+        "2": 1,
+        "3": 3,
+        "4": 27,
+        "5": 7
+      }
+    },
+    "cj5x1fa62": {
+      "total": 73,
+      "published": 73,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 279,
+      "avgRating": 3.8,
+      "starCounts": {
+        "1": 0,
+        "2": 1,
+        "3": 16,
+        "4": 51,
+        "5": 5
+      }
+    },
+    "rummy-zip": {
+      "total": 73,
+      "published": 73,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 279,
+      "avgRating": 3.8,
+      "starCounts": {
+        "1": 0,
+        "2": 1,
+        "3": 16,
+        "4": 51,
+        "5": 5
+      }
+    },
+    "sd02xz1a1": {
+      "total": 77,
+      "published": 77,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 287,
+      "avgRating": 3.7,
+      "starCounts": {
+        "1": 1,
+        "2": 5,
+        "3": 16,
+        "4": 47,
+        "5": 8
+      }
+    },
+    "jeet-spin": {
+      "total": 77,
+      "published": 77,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 287,
+      "avgRating": 3.7,
+      "starCounts": {
+        "1": 1,
+        "2": 5,
+        "3": 16,
+        "4": 47,
+        "5": 8
+      }
+    },
+    "0ga9k4dxz": {
+      "total": 112,
+      "published": 112,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 525,
+      "avgRating": 4.7,
+      "starCounts": {
+        "1": 2,
+        "2": 0,
+        "3": 2,
+        "4": 23,
+        "5": 85
+      }
+    },
+    "jaiho-play": {
+      "total": 112,
+      "published": 112,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 525,
+      "avgRating": 4.7,
+      "starCounts": {
+        "1": 2,
+        "2": 0,
+        "3": 2,
+        "4": 23,
+        "5": 85
+      }
+    },
+    "antyer70t": {
+      "total": 42,
+      "published": 42,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 194,
+      "avgRating": 4.6,
+      "starCounts": {
+        "1": 0,
+        "2": 0,
+        "3": 2,
+        "4": 12,
+        "5": 28
+      }
+    },
+    "jaiho-rummy": {
+      "total": 42,
+      "published": 42,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 194,
+      "avgRating": 4.6,
+      "starCounts": {
+        "1": 0,
+        "2": 0,
+        "3": 2,
+        "4": 12,
+        "5": 28
+      }
+    },
+    "6qgqxcz42": {
+      "total": 48,
+      "published": 48,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 208,
+      "avgRating": 4.3,
+      "starCounts": {
+        "1": 0,
+        "2": 0,
+        "3": 0,
+        "4": 32,
+        "5": 16
+      }
+    },
+    "game-rummy": {
+      "total": 48,
+      "published": 48,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 208,
+      "avgRating": 4.3,
+      "starCounts": {
+        "1": 0,
+        "2": 0,
+        "3": 0,
+        "4": 32,
+        "5": 16
+      }
+    },
+    "y77tlzcvp": {
+      "total": 71,
+      "published": 71,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 306,
+      "avgRating": 4.3,
+      "starCounts": {
+        "1": 0,
+        "2": 0,
+        "3": 1,
+        "4": 47,
+        "5": 23
+      }
+    },
+    "hi-rummy": {
+      "total": 71,
+      "published": 71,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 306,
+      "avgRating": 4.3,
+      "starCounts": {
+        "1": 0,
+        "2": 0,
+        "3": 1,
+        "4": 47,
+        "5": 23
+      }
+    },
+    "vtvpc9f2v": {
+      "total": 41,
+      "published": 41,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 168,
+      "avgRating": 4.1,
+      "starCounts": {
+        "1": 0,
+        "2": 1,
+        "3": 1,
+        "4": 32,
+        "5": 7
+      }
+    },
+    "spin-rummy": {
+      "total": 41,
+      "published": 41,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 168,
+      "avgRating": 4.1,
+      "starCounts": {
+        "1": 0,
+        "2": 1,
+        "3": 1,
+        "4": 32,
+        "5": 7
+      }
+    },
+    "j9repg0w7": {
+      "total": 34,
+      "published": 34,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 136,
+      "avgRating": 4,
+      "starCounts": {
+        "1": 0,
+        "2": 0,
+        "3": 0,
+        "4": 34,
+        "5": 0
+      }
+    },
+    "spin-gold": {
+      "total": 34,
+      "published": 34,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 136,
+      "avgRating": 4,
+      "starCounts": {
+        "1": 0,
+        "2": 0,
+        "3": 0,
+        "4": 34,
+        "5": 0
+      }
+    },
+    "74175k2sy": {
+      "total": 11,
+      "published": 11,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 44,
+      "avgRating": 4,
+      "starCounts": {
+        "1": 0,
+        "2": 0,
+        "3": 0,
+        "4": 11,
+        "5": 0
+      }
+    },
+    "diwa-ok": {
+      "total": 11,
+      "published": 11,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 44,
+      "avgRating": 4,
+      "starCounts": {
+        "1": 0,
+        "2": 0,
+        "3": 0,
+        "4": 11,
+        "5": 0
+      }
+    },
+    "h64p1wjno": {
+      "total": 11,
+      "published": 11,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 44,
+      "avgRating": 4,
+      "starCounts": {
+        "1": 0,
+        "2": 0,
+        "3": 0,
+        "4": 11,
+        "5": 0
+      }
+    },
+    "diwa-wow": {
+      "total": 11,
+      "published": 11,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 44,
+      "avgRating": 4,
+      "starCounts": {
+        "1": 0,
+        "2": 0,
+        "3": 0,
+        "4": 11,
+        "5": 0
+      }
+    },
+    "ff6eaqoke": {
+      "total": 11,
+      "published": 11,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 45,
+      "avgRating": 4.1,
+      "starCounts": {
+        "1": 0,
+        "2": 0,
+        "3": 0,
+        "4": 10,
+        "5": 1
+      }
+    },
+    "diwa-game": {
+      "total": 11,
+      "published": 11,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 45,
+      "avgRating": 4.1,
+      "starCounts": {
+        "1": 0,
+        "2": 0,
+        "3": 0,
+        "4": 10,
+        "5": 1
+      }
+    },
+    "c12gvtnfz": {
+      "total": 11,
+      "published": 11,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 44,
+      "avgRating": 4,
+      "starCounts": {
+        "1": 0,
+        "2": 0,
+        "3": 0,
+        "4": 11,
+        "5": 0
+      }
+    },
+    "diwa-spin": {
+      "total": 11,
+      "published": 11,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 44,
+      "avgRating": 4,
+      "starCounts": {
+        "1": 0,
+        "2": 0,
+        "3": 0,
+        "4": 11,
+        "5": 0
+      }
+    },
+    "qjcp7072i": {
+      "total": 11,
+      "published": 11,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 44,
+      "avgRating": 4,
+      "starCounts": {
+        "1": 0,
+        "2": 0,
+        "3": 0,
+        "4": 11,
+        "5": 0
+      }
+    },
+    "diwa-slot": {
+      "total": 11,
+      "published": 11,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 44,
+      "avgRating": 4,
+      "starCounts": {
+        "1": 0,
+        "2": 0,
+        "3": 0,
+        "4": 11,
+        "5": 0
+      }
+    },
+    "vpuxr488y": {
+      "total": 11,
+      "published": 11,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 47,
+      "avgRating": 4.3,
+      "starCounts": {
+        "1": 0,
+        "2": 0,
+        "3": 0,
+        "4": 8,
+        "5": 3
+      }
+    },
+    "diwa-win": {
+      "total": 11,
+      "published": 11,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 47,
+      "avgRating": 4.3,
+      "starCounts": {
+        "1": 0,
+        "2": 0,
+        "3": 0,
+        "4": 8,
+        "5": 3
+      }
+    },
+    "ek8dflno9": {
+      "total": 11,
+      "published": 11,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 45,
+      "avgRating": 4.1,
+      "starCounts": {
+        "1": 0,
+        "2": 0,
+        "3": 0,
+        "4": 10,
+        "5": 1
+      }
+    },
+    "diwa-play": {
+      "total": 11,
+      "published": 11,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 45,
+      "avgRating": 4.1,
+      "starCounts": {
+        "1": 0,
+        "2": 0,
+        "3": 0,
+        "4": 10,
+        "5": 1
+      }
+    },
+    "7z8jjrr6a": {
+      "total": 11,
+      "published": 11,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 41,
+      "avgRating": 3.7,
+      "starCounts": {
+        "1": 0,
+        "2": 0,
+        "3": 3,
+        "4": 8,
+        "5": 0
+      }
+    },
+    "good-slots": {
+      "total": 11,
+      "published": 11,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 41,
+      "avgRating": 3.7,
+      "starCounts": {
+        "1": 0,
+        "2": 0,
+        "3": 3,
+        "4": 8,
+        "5": 0
+      }
+    },
+    "4mm344m0v": {
+      "total": 11,
+      "published": 11,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 47,
+      "avgRating": 4.3,
+      "starCounts": {
+        "1": 0,
+        "2": 0,
+        "3": 0,
+        "4": 8,
+        "5": 3
+      }
+    },
+    "diwa-x": {
+      "total": 11,
+      "published": 11,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 47,
+      "avgRating": 4.3,
+      "starCounts": {
+        "1": 0,
+        "2": 0,
+        "3": 0,
+        "4": 8,
+        "5": 3
+      }
+    },
+    "jl5b9d3s2": {
+      "total": 11,
+      "published": 11,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 44,
+      "avgRating": 4,
+      "starCounts": {
+        "1": 0,
+        "2": 0,
+        "3": 0,
+        "4": 11,
+        "5": 0
+      }
+    },
+    "diwa-rummy": {
+      "total": 11,
+      "published": 11,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 44,
+      "avgRating": 4,
+      "starCounts": {
+        "1": 0,
+        "2": 0,
+        "3": 0,
+        "4": 11,
+        "5": 0
+      }
+    },
+    "l6h76c637": {
+      "total": 3,
+      "published": 3,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 12,
+      "avgRating": 4,
+      "starCounts": {
+        "1": 0,
+        "2": 0,
+        "3": 0,
+        "4": 3,
+        "5": 0
+      }
+    },
+    "diwa-king": {
+      "total": 3,
+      "published": 3,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 12,
+      "avgRating": 4,
+      "starCounts": {
+        "1": 0,
+        "2": 0,
+        "3": 0,
+        "4": 3,
+        "5": 0
+      }
+    },
+    "6vphrtddi": {
+      "total": 11,
+      "published": 11,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 45,
+      "avgRating": 4.1,
+      "starCounts": {
+        "1": 0,
+        "2": 0,
+        "3": 0,
+        "4": 10,
+        "5": 1
+      }
+    },
+    "diwa-top": {
+      "total": 11,
+      "published": 11,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 45,
+      "avgRating": 4.1,
+      "starCounts": {
+        "1": 0,
+        "2": 0,
+        "3": 0,
+        "4": 10,
+        "5": 1
+      }
+    },
+    "1f04xiv7k": {
+      "total": 11,
+      "published": 11,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 45,
+      "avgRating": 4.1,
+      "starCounts": {
+        "1": 0,
+        "2": 0,
+        "3": 0,
+        "4": 10,
+        "5": 1
+      }
+    },
+    "diwa-ace": {
+      "total": 11,
+      "published": 11,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 45,
+      "avgRating": 4.1,
+      "starCounts": {
+        "1": 0,
+        "2": 0,
+        "3": 0,
+        "4": 10,
+        "5": 1
+      }
+    },
+    "3octdrdrc": {
+      "total": 16,
+      "published": 16,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 66,
+      "avgRating": 4.1,
+      "starCounts": {
+        "1": 0,
+        "2": 0,
+        "3": 0,
+        "4": 14,
+        "5": 2
+      }
+    },
+    "vip-rummy": {
+      "total": 16,
+      "published": 16,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 66,
+      "avgRating": 4.1,
+      "starCounts": {
+        "1": 0,
+        "2": 0,
+        "3": 0,
+        "4": 14,
+        "5": 2
+      }
+    },
+    "de91ookrn": {
+      "total": 22,
+      "published": 22,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 88,
+      "avgRating": 4,
+      "starCounts": {
+        "1": 0,
+        "2": 0,
+        "3": 0,
+        "4": 22,
+        "5": 0
+      }
+    },
+    "best-rummy": {
+      "total": 22,
+      "published": 22,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 88,
+      "avgRating": 4,
+      "starCounts": {
+        "1": 0,
+        "2": 0,
+        "3": 0,
+        "4": 22,
+        "5": 0
+      }
+    },
+    "8o9a2rnon": {
       "total": 8,
       "published": 8,
       "pending": 0,
@@ -1032,1068 +2904,92 @@
       "starCounts": {
         "1": 0,
         "2": 0,
-        "3": 1,
-        "4": 6,
-        "5": 1
+        "3": 0,
+        "4": 8,
+        "5": 0
       }
     },
-    "fil7vo6d8": {
+    "jaiho-777": {
       "total": 8,
       "published": 8,
       "pending": 0,
       "rejected": 0,
       "flagged": 0,
-      "ratingSum": 37,
-      "avgRating": 4.6,
-      "starCounts": {
-        "1": 0,
-        "2": 0,
-        "3": 0,
-        "4": 3,
-        "5": 5
-      }
-    },
-    "a23-rummy": {
-      "total": 8,
-      "published": 8,
-      "pending": 0,
-      "rejected": 0,
-      "flagged": 0,
-      "ratingSum": 37,
-      "avgRating": 4.6,
-      "starCounts": {
-        "1": 0,
-        "2": 0,
-        "3": 0,
-        "4": 3,
-        "5": 5
-      }
-    },
-    "2fpshclmr": {
-      "total": 11,
-      "published": 11,
-      "pending": 0,
-      "rejected": 0,
-      "flagged": 0,
-      "ratingSum": 33,
-      "avgRating": 3,
-      "starCounts": {
-        "1": 0,
-        "2": 3,
-        "3": 5,
-        "4": 3,
-        "5": 0
-      }
-    },
-    "roz-rummy": {
-      "total": 11,
-      "published": 11,
-      "pending": 0,
-      "rejected": 0,
-      "flagged": 0,
-      "ratingSum": 33,
-      "avgRating": 3,
-      "starCounts": {
-        "1": 0,
-        "2": 3,
-        "3": 5,
-        "4": 3,
-        "5": 0
-      }
-    },
-    "2ovzpzjxy": {
-      "total": 8,
-      "published": 8,
-      "pending": 0,
-      "rejected": 0,
-      "flagged": 0,
-      "ratingSum": 30,
-      "avgRating": 3.8,
-      "starCounts": {
-        "1": 0,
-        "2": 1,
-        "3": 2,
-        "4": 3,
-        "5": 2
-      }
-    },
-    "rum-rummy": {
-      "total": 8,
-      "published": 8,
-      "pending": 0,
-      "rejected": 0,
-      "flagged": 0,
-      "ratingSum": 30,
-      "avgRating": 3.8,
-      "starCounts": {
-        "1": 0,
-        "2": 1,
-        "3": 2,
-        "4": 3,
-        "5": 2
-      }
-    },
-    "7rk45110u": {
-      "total": 5,
-      "published": 5,
-      "pending": 0,
-      "rejected": 0,
-      "flagged": 0,
-      "ratingSum": 19,
-      "avgRating": 3.8,
-      "starCounts": {
-        "1": 0,
-        "2": 1,
-        "3": 0,
-        "4": 3,
-        "5": 1
-      }
-    },
-    "indian-rummy-fun": {
-      "total": 5,
-      "published": 5,
-      "pending": 0,
-      "rejected": 0,
-      "flagged": 0,
-      "ratingSum": 19,
-      "avgRating": 3.8,
-      "starCounts": {
-        "1": 0,
-        "2": 1,
-        "3": 0,
-        "4": 3,
-        "5": 1
-      }
-    },
-    "ealj6s0fm": {
-      "total": 6,
-      "published": 6,
-      "pending": 0,
-      "rejected": 0,
-      "flagged": 0,
-      "ratingSum": 25,
-      "avgRating": 4.2,
-      "starCounts": {
-        "1": 0,
-        "2": 0,
-        "3": 1,
-        "4": 3,
-        "5": 2
-      }
-    },
-    "kuku-tv": {
-      "total": 6,
-      "published": 6,
-      "pending": 0,
-      "rejected": 0,
-      "flagged": 0,
-      "ratingSum": 25,
-      "avgRating": 4.2,
-      "starCounts": {
-        "1": 0,
-        "2": 0,
-        "3": 1,
-        "4": 3,
-        "5": 2
-      }
-    },
-    "zadbjikq9": {
-      "total": 5,
-      "published": 5,
-      "pending": 0,
-      "rejected": 0,
-      "flagged": 0,
-      "ratingSum": 21,
-      "avgRating": 4.2,
-      "starCounts": {
-        "1": 0,
-        "2": 0,
-        "3": 1,
-        "4": 2,
-        "5": 2
-      }
-    },
-    "amazon-mx-player": {
-      "total": 5,
-      "published": 5,
-      "pending": 0,
-      "rejected": 0,
-      "flagged": 0,
-      "ratingSum": 21,
-      "avgRating": 4.2,
-      "starCounts": {
-        "1": 0,
-        "2": 0,
-        "3": 1,
-        "4": 2,
-        "5": 2
-      }
-    },
-    "nlg9zi69u": {
-      "total": 5,
-      "published": 5,
-      "pending": 0,
-      "rejected": 0,
-      "flagged": 0,
-      "ratingSum": 21,
-      "avgRating": 4.2,
-      "starCounts": {
-        "1": 0,
-        "2": 0,
-        "3": 1,
-        "4": 2,
-        "5": 2
-      }
-    },
-    "jiocinema": {
-      "total": 5,
-      "published": 5,
-      "pending": 0,
-      "rejected": 0,
-      "flagged": 0,
-      "ratingSum": 21,
-      "avgRating": 4.2,
-      "starCounts": {
-        "1": 0,
-        "2": 0,
-        "3": 1,
-        "4": 2,
-        "5": 2
-      }
-    },
-    "i6wdxhzyj": {
-      "total": 6,
-      "published": 6,
-      "pending": 0,
-      "rejected": 0,
-      "flagged": 0,
-      "ratingSum": 25,
-      "avgRating": 4.2,
-      "starCounts": {
-        "1": 0,
-        "2": 0,
-        "3": 1,
-        "4": 3,
-        "5": 2
-      }
-    },
-    "jiohotstar": {
-      "total": 6,
-      "published": 6,
-      "pending": 0,
-      "rejected": 0,
-      "flagged": 0,
-      "ratingSum": 25,
-      "avgRating": 4.2,
-      "starCounts": {
-        "1": 0,
-        "2": 0,
-        "3": 1,
-        "4": 3,
-        "5": 2
-      }
-    },
-    "hmxpnxb1p": {
-      "total": 5,
-      "published": 5,
-      "pending": 0,
-      "rejected": 0,
-      "flagged": 0,
-      "ratingSum": 19,
-      "avgRating": 3.8,
-      "starCounts": {
-        "1": 1,
-        "2": 0,
-        "3": 0,
-        "4": 2,
-        "5": 2
-      }
-    },
-    "zee5": {
-      "total": 5,
-      "published": 5,
-      "pending": 0,
-      "rejected": 0,
-      "flagged": 0,
-      "ratingSum": 19,
-      "avgRating": 3.8,
-      "starCounts": {
-        "1": 1,
-        "2": 0,
-        "3": 0,
-        "4": 2,
-        "5": 2
-      }
-    },
-    "t9hpec9dr": {
-      "total": 5,
-      "published": 5,
-      "pending": 0,
-      "rejected": 0,
-      "flagged": 0,
-      "ratingSum": 16,
-      "avgRating": 3.2,
-      "starCounts": {
-        "1": 0,
-        "2": 1,
-        "3": 3,
-        "4": 0,
-        "5": 1
-      }
-    },
-    "sonyliv": {
-      "total": 5,
-      "published": 5,
-      "pending": 0,
-      "rejected": 0,
-      "flagged": 0,
-      "ratingSum": 16,
-      "avgRating": 3.2,
-      "starCounts": {
-        "1": 0,
-        "2": 1,
-        "3": 3,
-        "4": 0,
-        "5": 1
-      }
-    },
-    "1ewtz4qzq": {
-      "total": 5,
-      "published": 5,
-      "pending": 0,
-      "rejected": 0,
-      "flagged": 0,
-      "ratingSum": 16,
-      "avgRating": 3.2,
-      "starCounts": {
-        "1": 1,
-        "2": 0,
-        "3": 2,
-        "4": 1,
-        "5": 1
-      }
-    },
-    "reelshort": {
-      "total": 5,
-      "published": 5,
-      "pending": 0,
-      "rejected": 0,
-      "flagged": 0,
-      "ratingSum": 16,
-      "avgRating": 3.2,
-      "starCounts": {
-        "1": 1,
-        "2": 0,
-        "3": 2,
-        "4": 1,
-        "5": 1
-      }
-    },
-    "o66fm4o31": {
-      "total": 5,
-      "published": 5,
-      "pending": 0,
-      "rejected": 0,
-      "flagged": 0,
-      "ratingSum": 18,
-      "avgRating": 3.6,
-      "starCounts": {
-        "1": 1,
-        "2": 0,
-        "3": 0,
-        "4": 3,
-        "5": 1
-      }
-    },
-    "dramabox": {
-      "total": 5,
-      "published": 5,
-      "pending": 0,
-      "rejected": 0,
-      "flagged": 0,
-      "ratingSum": 18,
-      "avgRating": 3.6,
-      "starCounts": {
-        "1": 1,
-        "2": 0,
-        "3": 0,
-        "4": 3,
-        "5": 1
-      }
-    },
-    "v6pbym9lq": {
-      "total": 5,
-      "published": 5,
-      "pending": 0,
-      "rejected": 0,
-      "flagged": 0,
-      "ratingSum": 14,
-      "avgRating": 2.8,
-      "starCounts": {
-        "1": 1,
-        "2": 1,
-        "3": 1,
-        "4": 2,
-        "5": 0
-      }
-    },
-    "shortmax": {
-      "total": 5,
-      "published": 5,
-      "pending": 0,
-      "rejected": 0,
-      "flagged": 0,
-      "ratingSum": 14,
-      "avgRating": 2.8,
-      "starCounts": {
-        "1": 1,
-        "2": 1,
-        "3": 1,
-        "4": 2,
-        "5": 0
-      }
-    },
-    "eeep4g0ok": {
-      "total": 5,
-      "published": 5,
-      "pending": 0,
-      "rejected": 0,
-      "flagged": 0,
-      "ratingSum": 20,
+      "ratingSum": 32,
       "avgRating": 4,
       "starCounts": {
         "1": 0,
         "2": 0,
         "3": 0,
-        "4": 5,
+        "4": 8,
         "5": 0
       }
     },
-    "pocket-tv": {
-      "total": 5,
-      "published": 5,
+    "tgrk80g05": {
+      "total": 14,
+      "published": 14,
       "pending": 0,
       "rejected": 0,
       "flagged": 0,
-      "ratingSum": 20,
+      "ratingSum": 56,
       "avgRating": 4,
       "starCounts": {
         "1": 0,
         "2": 0,
         "3": 0,
-        "4": 5,
+        "4": 14,
         "5": 0
       }
     },
-    "68eyzcidq": {
-      "total": 5,
-      "published": 5,
+    "saga-slots": {
+      "total": 14,
+      "published": 14,
       "pending": 0,
       "rejected": 0,
       "flagged": 0,
-      "ratingSum": 22,
-      "avgRating": 4.4,
-      "starCounts": {
-        "1": 0,
-        "2": 0,
-        "3": 0,
-        "4": 3,
-        "5": 2
-      }
-    },
-    "goodshort": {
-      "total": 5,
-      "published": 5,
-      "pending": 0,
-      "rejected": 0,
-      "flagged": 0,
-      "ratingSum": 22,
-      "avgRating": 4.4,
-      "starCounts": {
-        "1": 0,
-        "2": 0,
-        "3": 0,
-        "4": 3,
-        "5": 2
-      }
-    },
-    "kawv98sia": {
-      "total": 5,
-      "published": 5,
-      "pending": 0,
-      "rejected": 0,
-      "flagged": 0,
-      "ratingSum": 12,
-      "avgRating": 2.4,
-      "starCounts": {
-        "1": 1,
-        "2": 2,
-        "3": 1,
-        "4": 1,
-        "5": 0
-      }
-    },
-    "tubi-tv": {
-      "total": 5,
-      "published": 5,
-      "pending": 0,
-      "rejected": 0,
-      "flagged": 0,
-      "ratingSum": 12,
-      "avgRating": 2.4,
-      "starCounts": {
-        "1": 1,
-        "2": 2,
-        "3": 1,
-        "4": 1,
-        "5": 0
-      }
-    },
-    "ia8dnjrtm": {
-      "total": 5,
-      "published": 5,
-      "pending": 0,
-      "rejected": 0,
-      "flagged": 0,
-      "ratingSum": 21,
-      "avgRating": 4.2,
-      "starCounts": {
-        "1": 0,
-        "2": 1,
-        "3": 0,
-        "4": 1,
-        "5": 3
-      }
-    },
-    "pluto-tv": {
-      "total": 5,
-      "published": 5,
-      "pending": 0,
-      "rejected": 0,
-      "flagged": 0,
-      "ratingSum": 21,
-      "avgRating": 4.2,
-      "starCounts": {
-        "1": 0,
-        "2": 1,
-        "3": 0,
-        "4": 1,
-        "5": 3
-      }
-    },
-    "21d7p841w": {
-      "total": 4,
-      "published": 4,
-      "pending": 0,
-      "rejected": 0,
-      "flagged": 0,
-      "ratingSum": 16,
-      "avgRating": 4,
-      "starCounts": {
-        "1": 0,
-        "2": 0,
-        "3": 1,
-        "4": 2,
-        "5": 1
-      }
-    },
-    "netflix": {
-      "total": 4,
-      "published": 4,
-      "pending": 0,
-      "rejected": 0,
-      "flagged": 0,
-      "ratingSum": 16,
-      "avgRating": 4,
-      "starCounts": {
-        "1": 0,
-        "2": 0,
-        "3": 1,
-        "4": 2,
-        "5": 1
-      }
-    },
-    "5tqvyd8xr": {
-      "total": 5,
-      "published": 5,
-      "pending": 0,
-      "rejected": 0,
-      "flagged": 0,
-      "ratingSum": 24,
-      "avgRating": 4.8,
-      "starCounts": {
-        "1": 0,
-        "2": 0,
-        "3": 0,
-        "4": 1,
-        "5": 4
-      }
-    },
-    "kanopy": {
-      "total": 5,
-      "published": 5,
-      "pending": 0,
-      "rejected": 0,
-      "flagged": 0,
-      "ratingSum": 24,
-      "avgRating": 4.8,
-      "starCounts": {
-        "1": 0,
-        "2": 0,
-        "3": 0,
-        "4": 1,
-        "5": 4
-      }
-    },
-    "dn5t1cy93": {
-      "total": 5,
-      "published": 5,
-      "pending": 0,
-      "rejected": 0,
-      "flagged": 0,
-      "ratingSum": 23,
-      "avgRating": 4.6,
-      "starCounts": {
-        "1": 0,
-        "2": 0,
-        "3": 0,
-        "4": 2,
-        "5": 3
-      }
-    },
-    "aha": {
-      "total": 5,
-      "published": 5,
-      "pending": 0,
-      "rejected": 0,
-      "flagged": 0,
-      "ratingSum": 23,
-      "avgRating": 4.6,
-      "starCounts": {
-        "1": 0,
-        "2": 0,
-        "3": 0,
-        "4": 2,
-        "5": 3
-      }
-    },
-    "f93x2e2oh": {
-      "total": 5,
-      "published": 5,
-      "pending": 0,
-      "rejected": 0,
-      "flagged": 0,
-      "ratingSum": 24,
-      "avgRating": 4.8,
-      "starCounts": {
-        "1": 0,
-        "2": 0,
-        "3": 0,
-        "4": 1,
-        "5": 4
-      }
-    },
-    "hoichoi": {
-      "total": 5,
-      "published": 5,
-      "pending": 0,
-      "rejected": 0,
-      "flagged": 0,
-      "ratingSum": 24,
-      "avgRating": 4.8,
-      "starCounts": {
-        "1": 0,
-        "2": 0,
-        "3": 0,
-        "4": 1,
-        "5": 4
-      }
-    },
-    "ucqwvnxf9": {
-      "total": 5,
-      "published": 5,
-      "pending": 0,
-      "rejected": 0,
-      "flagged": 0,
-      "ratingSum": 18,
-      "avgRating": 3.6,
-      "starCounts": {
-        "1": 0,
-        "2": 0,
-        "3": 3,
-        "4": 1,
-        "5": 1
-      }
-    },
-    "sun-nxt": {
-      "total": 5,
-      "published": 5,
-      "pending": 0,
-      "rejected": 0,
-      "flagged": 0,
-      "ratingSum": 18,
-      "avgRating": 3.6,
-      "starCounts": {
-        "1": 0,
-        "2": 0,
-        "3": 3,
-        "4": 1,
-        "5": 1
-      }
-    },
-    "0hj4fm6zm": {
-      "total": 8,
-      "published": 8,
-      "pending": 0,
-      "rejected": 0,
-      "flagged": 0,
-      "ratingSum": 30,
-      "avgRating": 3.8,
-      "starCounts": {
-        "1": 0,
-        "2": 0,
-        "3": 3,
-        "4": 4,
-        "5": 1
-      }
-    },
-    "jaiho-arcade": {
-      "total": 8,
-      "published": 8,
-      "pending": 0,
-      "rejected": 0,
-      "flagged": 0,
-      "ratingSum": 30,
-      "avgRating": 3.8,
-      "starCounts": {
-        "1": 0,
-        "2": 0,
-        "3": 3,
-        "4": 4,
-        "5": 1
-      }
-    },
-    "rer0jsbkw": {
-      "total": 8,
-      "published": 8,
-      "pending": 0,
-      "rejected": 0,
-      "flagged": 0,
-      "ratingSum": 33,
-      "avgRating": 4.1,
-      "starCounts": {
-        "1": 0,
-        "2": 0,
-        "3": 1,
-        "4": 5,
-        "5": 2
-      }
-    },
-    "rumble-rummy": {
-      "total": 8,
-      "published": 8,
-      "pending": 0,
-      "rejected": 0,
-      "flagged": 0,
-      "ratingSum": 33,
-      "avgRating": 4.1,
-      "starCounts": {
-        "1": 0,
-        "2": 0,
-        "3": 1,
-        "4": 5,
-        "5": 2
-      }
-    },
-    "us9ki7awa": {
-      "total": 8,
-      "published": 8,
-      "pending": 0,
-      "rejected": 0,
-      "flagged": 0,
-      "ratingSum": 34,
-      "avgRating": 4.3,
-      "starCounts": {
-        "1": 0,
-        "2": 0,
-        "3": 1,
-        "4": 4,
-        "5": 3
-      }
-    },
-    "spin-winner": {
-      "total": 8,
-      "published": 8,
-      "pending": 0,
-      "rejected": 0,
-      "flagged": 0,
-      "ratingSum": 34,
-      "avgRating": 4.3,
-      "starCounts": {
-        "1": 0,
-        "2": 0,
-        "3": 1,
-        "4": 4,
-        "5": 3
-      }
-    },
-    "quyol591v": {
-      "total": 8,
-      "published": 8,
-      "pending": 0,
-      "rejected": 0,
-      "flagged": 0,
-      "ratingSum": 30,
-      "avgRating": 3.8,
-      "starCounts": {
-        "1": 0,
-        "2": 0,
-        "3": 2,
-        "4": 6,
-        "5": 0
-      }
-    },
-    "max-rummy": {
-      "total": 8,
-      "published": 8,
-      "pending": 0,
-      "rejected": 0,
-      "flagged": 0,
-      "ratingSum": 30,
-      "avgRating": 3.8,
-      "starCounts": {
-        "1": 0,
-        "2": 0,
-        "3": 2,
-        "4": 6,
-        "5": 0
-      }
-    },
-    "iruebyum9": {
-      "total": 15,
-      "published": 15,
-      "pending": 0,
-      "rejected": 0,
-      "flagged": 0,
-      "ratingSum": 72,
-      "avgRating": 4.8,
-      "starCounts": {
-        "1": 0,
-        "2": 0,
-        "3": 0,
-        "4": 3,
-        "5": 12
-      }
-    },
-    "slots-winner": {
-      "total": 15,
-      "published": 15,
-      "pending": 0,
-      "rejected": 0,
-      "flagged": 0,
-      "ratingSum": 72,
-      "avgRating": 4.8,
-      "starCounts": {
-        "1": 0,
-        "2": 0,
-        "3": 0,
-        "4": 3,
-        "5": 12
-      }
-    },
-    "3h6d8psbv": {
-      "total": 8,
-      "published": 8,
-      "pending": 0,
-      "rejected": 0,
-      "flagged": 0,
-      "ratingSum": 30,
-      "avgRating": 3.8,
-      "starCounts": {
-        "1": 0,
-        "2": 1,
-        "3": 1,
-        "4": 5,
-        "5": 1
-      }
-    },
-    "top-rummy": {
-      "total": 8,
-      "published": 8,
-      "pending": 0,
-      "rejected": 0,
-      "flagged": 0,
-      "ratingSum": 30,
-      "avgRating": 3.8,
-      "starCounts": {
-        "1": 0,
-        "2": 1,
-        "3": 1,
-        "4": 5,
-        "5": 1
-      }
-    },
-    "kd22lrkf7": {
-      "total": 8,
-      "published": 8,
-      "pending": 0,
-      "rejected": 0,
-      "flagged": 0,
-      "ratingSum": 29,
-      "avgRating": 3.6,
-      "starCounts": {
-        "1": 0,
-        "2": 1,
-        "3": 2,
-        "4": 4,
-        "5": 1
-      }
-    },
-    "yn-777": {
-      "total": 8,
-      "published": 8,
-      "pending": 0,
-      "rejected": 0,
-      "flagged": 0,
-      "ratingSum": 29,
-      "avgRating": 3.6,
-      "starCounts": {
-        "1": 0,
-        "2": 1,
-        "3": 2,
-        "4": 4,
-        "5": 1
-      }
-    },
-    "8l6bntkan": {
-      "total": 3,
-      "published": 3,
-      "pending": 0,
-      "rejected": 0,
-      "flagged": 0,
-      "ratingSum": 13,
-      "avgRating": 4.3,
-      "starCounts": {
-        "1": 0,
-        "2": 0,
-        "3": 0,
-        "4": 2,
-        "5": 1
-      }
-    },
-    "slots-spin": {
-      "total": 3,
-      "published": 3,
-      "pending": 0,
-      "rejected": 0,
-      "flagged": 0,
-      "ratingSum": 13,
-      "avgRating": 4.3,
-      "starCounts": {
-        "1": 0,
-        "2": 0,
-        "3": 0,
-        "4": 2,
-        "5": 1
-      }
-    },
-    "slwaub6xq": {
-      "total": 3,
-      "published": 3,
-      "pending": 0,
-      "rejected": 0,
-      "flagged": 0,
-      "ratingSum": 13,
-      "avgRating": 4.3,
-      "starCounts": {
-        "1": 0,
-        "2": 0,
-        "3": 0,
-        "4": 2,
-        "5": 1
-      }
-    },
-    "hindi-777": {
-      "total": 3,
-      "published": 3,
-      "pending": 0,
-      "rejected": 0,
-      "flagged": 0,
-      "ratingSum": 13,
-      "avgRating": 4.3,
-      "starCounts": {
-        "1": 0,
-        "2": 0,
-        "3": 0,
-        "4": 2,
-        "5": 1
-      }
-    },
-    "yvbexd7hf": {
-      "total": 3,
-      "published": 3,
-      "pending": 0,
-      "rejected": 0,
-      "flagged": 0,
-      "ratingSum": 13,
-      "avgRating": 4.3,
-      "starCounts": {
-        "1": 0,
-        "2": 0,
-        "3": 1,
-        "4": 0,
-        "5": 2
-      }
-    },
-    "mbm-bet": {
-      "total": 3,
-      "published": 3,
-      "pending": 0,
-      "rejected": 0,
-      "flagged": 0,
-      "ratingSum": 13,
-      "avgRating": 4.3,
-      "starCounts": {
-        "1": 0,
-        "2": 0,
-        "3": 1,
-        "4": 0,
-        "5": 2
-      }
-    },
-    "u7oaxe0s6": {
-      "total": 3,
-      "published": 3,
-      "pending": 0,
-      "rejected": 0,
-      "flagged": 0,
-      "ratingSum": 12,
+      "ratingSum": 56,
       "avgRating": 4,
       "starCounts": {
         "1": 0,
         "2": 0,
         "3": 0,
-        "4": 3,
+        "4": 14,
         "5": 0
       }
     },
-    "yono-slots": {
-      "total": 3,
-      "published": 3,
+    "dphm2wtul": {
+      "total": 14,
+      "published": 14,
       "pending": 0,
       "rejected": 0,
       "flagged": 0,
-      "ratingSum": 12,
+      "ratingSum": 56,
       "avgRating": 4,
       "starCounts": {
         "1": 0,
         "2": 0,
         "3": 0,
-        "4": 3,
+        "4": 14,
         "5": 0
       }
     },
-    "f0sqh5al8": {
+    "ace-rummy": {
+      "total": 14,
+      "published": 14,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 56,
+      "avgRating": 4,
+      "starCounts": {
+        "1": 0,
+        "2": 0,
+        "3": 0,
+        "4": 14,
+        "5": 0
+      }
+    },
+    "hej1mhprm": {
       "total": 9,
       "published": 9,
       "pending": 0,
@@ -2104,12 +3000,12 @@
       "starCounts": {
         "1": 0,
         "2": 0,
-        "3": 3,
-        "4": 3,
-        "5": 3
+        "3": 0,
+        "4": 9,
+        "5": 0
       }
     },
-    "spin-101": {
+    "123-rummy": {
       "total": 9,
       "published": 9,
       "pending": 0,
@@ -2120,105 +3016,121 @@
       "starCounts": {
         "1": 0,
         "2": 0,
-        "3": 3,
+        "3": 0,
+        "4": 9,
+        "5": 0
+      }
+    },
+    "mqag5ctn2": {
+      "total": 0,
+      "published": 0,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 0,
+      "avgRating": 4.5,
+      "starCounts": {
+        "1": 0,
+        "2": 0,
+        "3": 0,
+        "4": 0,
+        "5": 0
+      }
+    },
+    "teen-patti-master": {
+      "total": 0,
+      "published": 0,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 0,
+      "avgRating": 4.5,
+      "starCounts": {
+        "1": 0,
+        "2": 0,
+        "3": 0,
+        "4": 0,
+        "5": 0
+      }
+    },
+    "rzjvqisdt": {
+      "total": 3,
+      "published": 3,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 12,
+      "avgRating": 4,
+      "starCounts": {
+        "1": 0,
+        "2": 0,
+        "3": 0,
         "4": 3,
-        "5": 3
+        "5": 0
       }
     },
-    "xolpd8mad": {
+    "jaiho-win": {
       "total": 3,
       "published": 3,
       "pending": 0,
       "rejected": 0,
       "flagged": 0,
-      "ratingSum": 13,
-      "avgRating": 4.3,
+      "ratingSum": 12,
+      "avgRating": 4,
       "starCounts": {
         "1": 0,
         "2": 0,
-        "3": 1,
-        "4": 0,
-        "5": 2
+        "3": 0,
+        "4": 3,
+        "5": 0
       }
     },
-    "jaiho-spin": {
+    "k7rwz4m6h": {
       "total": 3,
       "published": 3,
       "pending": 0,
       "rejected": 0,
       "flagged": 0,
-      "ratingSum": 13,
-      "avgRating": 4.3,
+      "ratingSum": 11,
+      "avgRating": 3.7,
       "starCounts": {
         "1": 0,
         "2": 0,
         "3": 1,
+        "4": 2,
+        "5": 0
+      }
+    },
+    "567-slots": {
+      "total": 3,
+      "published": 3,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 11,
+      "avgRating": 3.7,
+      "starCounts": {
+        "1": 0,
+        "2": 0,
+        "3": 1,
+        "4": 2,
+        "5": 0
+      }
+    },
+    "test_app": {
+      "total": 2,
+      "published": 2,
+      "pending": 0,
+      "rejected": 0,
+      "flagged": 0,
+      "ratingSum": 10,
+      "avgRating": 5,
+      "starCounts": {
+        "1": 0,
+        "2": 0,
+        "3": 0,
         "4": 0,
         "5": 2
-      }
-    },
-    "cj5x1fa62": {
-      "total": 11,
-      "published": 11,
-      "pending": 0,
-      "rejected": 0,
-      "flagged": 0,
-      "ratingSum": 45,
-      "avgRating": 4.1,
-      "starCounts": {
-        "1": 0,
-        "2": 0,
-        "3": 3,
-        "4": 4,
-        "5": 4
-      }
-    },
-    "rummy-zip": {
-      "total": 11,
-      "published": 11,
-      "pending": 0,
-      "rejected": 0,
-      "flagged": 0,
-      "ratingSum": 45,
-      "avgRating": 4.1,
-      "starCounts": {
-        "1": 0,
-        "2": 0,
-        "3": 3,
-        "4": 4,
-        "5": 4
-      }
-    },
-    "sd02xz1a1": {
-      "total": 4,
-      "published": 4,
-      "pending": 0,
-      "rejected": 0,
-      "flagged": 0,
-      "ratingSum": 16,
-      "avgRating": 4,
-      "starCounts": {
-        "1": 0,
-        "2": 0,
-        "3": 0,
-        "4": 4,
-        "5": 0
-      }
-    },
-    "jeet-spin": {
-      "total": 4,
-      "published": 4,
-      "pending": 0,
-      "rejected": 0,
-      "flagged": 0,
-      "ratingSum": 16,
-      "avgRating": 4,
-      "starCounts": {
-        "1": 0,
-        "2": 0,
-        "3": 0,
-        "4": 4,
-        "5": 0
       }
     }
   }

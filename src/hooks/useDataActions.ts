@@ -259,8 +259,22 @@ export function useDataActions(
     let sectionChanged = true;
 
     if (section === 'general' || section === 'seo') {
-      mergedSettings = { ...mergedSettings, ...(data || {}) };
-      deltaFields = cleanSettingsMetaTitles({ ...(data || {}) });
+      const normalizedData = { ...(data || {}) };
+      if (normalizedData.banner_scroll_seconds !== undefined) {
+        const n = Number(normalizedData.banner_scroll_seconds);
+        normalizedData.banner_scroll_seconds =
+          Number.isFinite(n) && n > 0
+            ? Math.max(0.5, Math.min(30, Math.round(n * 10) / 10))
+            : 1.2;
+      }
+      mergedSettings = { ...mergedSettings, ...normalizedData };
+      deltaFields = cleanSettingsMetaTitles(normalizedData);
+    } else if (section === 'banner_scroll_seconds') {
+      const n = Number(data);
+      const clamped = Number.isFinite(n) && n > 0 ? Math.max(0.5, Math.min(30, Math.round(n * 10) / 10)) : 1.2;
+      sectionChanged = hasItemContentChanged((settings as any)?.[section], clamped);
+      mergedSettings[section] = clamped;
+      deltaFields = { [section]: clamped };
     } else {
       sectionChanged = hasItemContentChanged((settings as any)?.[section], data);
       mergedSettings[section] = data;
@@ -489,6 +503,12 @@ export function useDataActions(
       ...currentSettings,
       ...newSettings,
       banners: newSettings.banners !== undefined ? newSettings.banners : (currentSettings.banners || []),
+      banner_scroll_seconds:
+        newSettings.banner_scroll_seconds !== undefined
+          ? (Number.isFinite(Number(newSettings.banner_scroll_seconds)) && Number(newSettings.banner_scroll_seconds) > 0
+              ? Math.max(0.5, Math.min(30, Math.round(Number(newSettings.banner_scroll_seconds) * 10) / 10))
+              : 1.2)
+          : currentSettings.banner_scroll_seconds,
       categories: newSettings.categories !== undefined ? newSettings.categories : (currentSettings.categories || []),
       quick_links: newSettings.quick_links !== undefined ? newSettings.quick_links : (currentSettings.quick_links || []),
       website_faqs: newSettings.website_faqs !== undefined ? newSettings.website_faqs : (currentSettings.website_faqs || []),

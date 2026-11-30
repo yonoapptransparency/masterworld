@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Save, ShieldCheck, KeyRound, Cloud, UploadCloud, CheckCircle2, AlertCircle, RefreshCw, Sparkles } from 'lucide-react';
 import ImageUpload from '../ImageUpload';
 import { ensureDefaultSettings } from '../../lib/defaultLegalContent';
@@ -7,6 +7,7 @@ import { toast } from '../Toast';
 import { generateSha1 } from '../../lib/cryptoUtils';
 import { syncStudioConfigFromGlobalSettings } from './aistudio/storage';
 import { adminFetch } from '../../services/adminAuthService';
+import { resolveSiteOgImage } from '../../seo/utils';
 
 interface AdminSettingsTabProps {
   settings: any;
@@ -20,6 +21,19 @@ export const AdminSettingsTab = React.memo(({ settings: rawSettings, handleSaveS
   const [cloudinaryTestResult, setCloudinaryTestResult] = useState<{ success: boolean; message: string } | null>(null);
   const [testingGemini, setTestingGemini] = useState(false);
   const [geminiTestResult, setGeminiTestResult] = useState<{ success: boolean; message: string } | null>(null);
+  const [liveLogoUrl, setLiveLogoUrl] = useState<string>(() => settings.logo_url || '');
+  const [liveOgImageUrl, setLiveOgImageUrl] = useState<string>(() => settings.og_image_url || '');
+
+  useEffect(() => {
+    setLiveLogoUrl(settings.logo_url || '');
+    setLiveOgImageUrl(settings.og_image_url || '');
+  }, [settings.logo_url, settings.og_image_url, settings.last_updated]);
+
+  const liveResolvedOg = resolveSiteOgImage({
+    ...settings,
+    logo_url: liveLogoUrl,
+    og_image_url: liveOgImageUrl
+  });
 
   const handleTestAndAttachGemini = async (e: React.MouseEvent) => {
     e.preventDefault();
@@ -294,33 +308,105 @@ export const AdminSettingsTab = React.memo(({ settings: rawSettings, handleSaveS
           <div className="bg-slate-50 dark:bg-slate-800/60 p-4 rounded-xl border border-slate-200/80 dark:border-slate-700/80 space-y-3">
             <div>
               <label className="block text-xs font-bold text-slate-900 dark:text-slate-100 mb-1">
-                Main Logo URL (Website Header & Footer)
+                Main Logo URL (Website Header, Footer &amp; Default Google Search OG Image)
               </label>
               <div className="text-[11px] text-slate-600 dark:text-slate-300 space-y-1 mb-3 bg-white dark:bg-slate-900 p-2.5 rounded-lg border border-slate-200 dark:border-slate-700/60">
-                <p><strong>Recommended Size:</strong> <span className="text-blue-600 dark:text-blue-400 font-semibold">512 × 512 px</span> (Square) or <span className="text-blue-600 dark:text-blue-400 font-semibold">800 × 250 px</span> (Horizontal)</p>
+                <p><strong>Recommended Size:</strong> <span className="text-blue-600 dark:text-blue-400 font-semibold">512 × 512 px</span> (Square)</p>
                 <p><strong>Format:</strong> PNG with Transparent Background (&lt; 150 KB)</p>
-                <p><strong>Where it is used:</strong> Main website Header Navigation bar, Footer brand logo, Social Media Open Graph (OG) shares.</p>
+                <p><strong>Where it is used:</strong> Main website Header &amp; Footer brand logo, Schema.org Organization Logo, and <strong>automatic Google Search result thumbnail / OpenGraph image</strong> whenever no custom OG image is set below.</p>
               </div>
-              <ImageUpload name="logo_url" format="png" defaultValue={settings.logo_url} className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-sm dark:text-white focus-within:ring-2 focus-within:ring-blue-500 overflow-hidden" />
+              <ImageUpload
+                name="logo_url"
+                format="png"
+                value={liveLogoUrl}
+                onChange={setLiveLogoUrl}
+                defaultValue={settings.logo_url}
+                className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-sm dark:text-white focus-within:ring-2 focus-within:ring-blue-500 overflow-hidden"
+              />
             </div>
           </div>
 
           <div className="bg-slate-50 dark:bg-slate-800/60 p-4 rounded-xl border border-slate-200/80 dark:border-slate-700/80 space-y-3">
             <div>
               <label className="block text-xs font-bold text-slate-900 dark:text-slate-100 mb-1">
-                Favicon URL (Google Search, Browser Tabs & Mobile Icons)
+                Favicon URL (Google Search Site Icon, Browser Tabs &amp; Mobile Icons)
               </label>
               <div className="text-[11px] text-slate-600 dark:text-slate-300 space-y-1 mb-3 bg-white dark:bg-slate-900 p-2.5 rounded-lg border border-slate-200 dark:border-slate-700/60">
                 <p><strong>Recommended Size:</strong> <span className="text-emerald-600 dark:text-emerald-400 font-semibold">256 × 256 px</span> or <span className="text-emerald-600 dark:text-emerald-400 font-semibold">512 × 512 px</span> (Square)</p>
                 <p><strong>Format:</strong> PNG with Transparent Background (&lt; 50 KB)</p>
-                <p><strong>Where it is used:</strong> Google Search snippet icon, Browser Tab Favicon, Android Chrome Home Screen shortcuts, Apple Safari bookmarks.</p>
+                <p><strong>Where it is used:</strong> Google Search 48x48/192x192 snippet icon, Browser Tab Favicon, Android Chrome Home Screen shortcuts, Apple Safari bookmarks.</p>
                 <div className="mt-2 pt-2 border-t border-slate-100 dark:border-slate-800 text-[10.5px] text-emerald-700 dark:text-emerald-300 flex items-center gap-1.5">
                   <span className="inline-block w-2 h-2 rounded-full bg-emerald-500 shrink-0"></span>
-                  <span><strong>Automatic Optimization Active:</strong> Our server automatically resizes your 256/512px upload into 16x16, 32x32, and 192x192 byte-sized files on demand. Zero bandwidth is wasted!</span>
+                  <span><strong>Automatic Logo Sync Active:</strong> If left blank or unchanged, your Main Logo is automatically resized into 16×16, 32×32, 48×48, 180×180, and 192×192 PNG icons.</span>
                 </div>
               </div>
               <ImageUpload name="favicon_url" format="png" defaultValue={settings.favicon_url} className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-sm dark:text-white focus-within:ring-2 focus-within:ring-blue-500 overflow-hidden" />
             </div>
+          </div>
+
+          <div className="sm:col-span-2 bg-slate-50 dark:bg-slate-800/60 p-4 rounded-xl border border-slate-200/80 dark:border-slate-700/80 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label className="block text-xs font-bold text-slate-900 dark:text-slate-100">
+                Website OG &amp; Google Search Thumbnail Image (Optional — Leave Blank to Use Main Logo)
+              </label>
+              {liveResolvedOg.isLogoFallback ? (
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-500/10 border border-emerald-500/25 text-emerald-700 dark:text-emerald-300 text-[11px] font-bold">
+                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                  <span>Auto-Fallback Active: Exact Main Logo ({liveResolvedOg.width} × {liveResolvedOg.height} PNG)</span>
+                </span>
+              ) : (
+                <div className="flex items-center gap-2">
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-blue-500/10 border border-blue-500/25 text-blue-700 dark:text-blue-300 text-[11px] font-bold">
+                    <Sparkles className="w-3.5 h-3.5 text-blue-500 shrink-0" />
+                    <span>
+                      {liveResolvedOg.isSquare
+                        ? `Custom Square Logo / OG Active (${liveResolvedOg.width} × ${liveResolvedOg.height} PNG)`
+                        : `Custom Widescreen OG Active (${liveResolvedOg.width} × ${liveResolvedOg.height} JPG)`}
+                    </span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setLiveOgImageUrl('')}
+                    className="px-2.5 py-1 rounded-lg bg-slate-200/80 dark:bg-slate-700 hover:bg-slate-300 dark:hover:bg-slate-600 text-slate-800 dark:text-slate-200 text-[11px] font-semibold transition cursor-pointer"
+                  >
+                    Clear &amp; Use Main Logo
+                  </button>
+                </div>
+              )}
+            </div>
+
+            <div className="text-[11px] text-slate-600 dark:text-slate-300 space-y-1.5 bg-white dark:bg-slate-900 p-3 rounded-lg border border-slate-200 dark:border-slate-700/60">
+              <p>
+                <strong>1:1 Square Full-Size Search Thumbnail (Zero 16:9 White Bars):</strong> Both your automatic <strong>Main Logo fallback</strong> and any square logo added here are served at <span className="text-emerald-600 dark:text-emerald-400 font-semibold">512 × 512 px (1:1 Square PNG)</span> with <code className="font-mono text-[10px]">twitter:card=&quot;summary&quot;</code>, <code className="font-mono text-[10px]">og:image</code>, <code className="font-mono text-[10px]">meta[name=&quot;thumbnail&quot;]</code>, <code className="font-mono text-[10px]">WebPage.primaryImageOfPage</code>, and <code className="font-mono text-[10px]">Organization.logo</code>. Your square logo fills 100% of its native 1:1 frame in Google Search results with zero shrinking, zero extra white space, and zero 16:9 cropping.
+              </p>
+              <div className="flex items-center gap-3 pt-2 border-t border-slate-100 dark:border-slate-800">
+                <img
+                  src={liveResolvedOg.url}
+                  alt="Active Google Search & OG Preview"
+                  referrerPolicy="no-referrer"
+                  crossOrigin="anonymous"
+                  className="w-11 h-11 rounded-lg object-contain bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 p-1 shrink-0"
+                />
+                <div className="min-w-0 flex-1">
+                  <div className="text-[10.5px] font-bold text-slate-800 dark:text-slate-200">
+                    Active Image Served to Google Search &amp; OpenGraph ({liveResolvedOg.width} × {liveResolvedOg.height} • {liveResolvedOg.mimeType})
+                  </div>
+                  <div className="font-mono text-[10px] text-slate-500 dark:text-slate-400 truncate">
+                    {liveResolvedOg.url}
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <ImageUpload
+              name="og_image_url"
+              format="png"
+              value={liveOgImageUrl}
+              onChange={setLiveOgImageUrl}
+              defaultValue={settings.og_image_url || ''}
+              placeholder="Leave blank to automatically use your Main Logo (512×512 PNG) in Google Search..."
+              className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-sm dark:text-white focus-within:ring-2 focus-within:ring-blue-500 overflow-hidden"
+            />
           </div>
           <div>
             <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">Main Index Heading</label>
@@ -795,7 +881,7 @@ export const AdminSettingsTab = React.memo(({ settings: rawSettings, handleSaveS
             <input 
               type="password" 
               name="cloudinary_api_secret" 
-              defaultValue={settings.cloudinary_api_secret || 'wWlSk9OS905jDmR5YR6wlEK37sE'} 
+              defaultValue={settings.cloudinary_api_secret || ''} 
               placeholder="Enter your Cloudinary API Secret" 
               className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg p-3 text-sm font-mono dark:text-white focus:ring-2 focus:ring-blue-500 transition-all" 
             />

@@ -10,6 +10,7 @@ import {
   generateStaticSitemapXml,
   generateDevelopersSitemapXml,
   generateRobotsTxt,
+  generateWebManifestJson,
   extractCanonicalCategories,
   getLatestItemDate
 } from '../../lib/sitemapGenerator';
@@ -50,6 +51,13 @@ seoRouter.get('/robots.txt', (req, res) => {
   res.send(generateRobotsTxt(HOST));
 });
 
+seoRouter.get('/site.webmanifest', async (_req, res) => {
+  const data = await getLiveData();
+  res.setHeader('Cache-Control', 'public, max-age=3600, s-maxage=3600');
+  res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
+  res.send(generateWebManifestJson(data.settings, HOST));
+});
+
 // Master Sitemap Index
 seoRouter.get(['/sitemap.xml', '/sitemap.xml.gz'], async (req, res) => {
   const data = await getLiveData();
@@ -67,7 +75,7 @@ seoRouter.get(['/sitemap-news.xml', '/sitemap_news.xml', '/sitemap-news.xml.gz',
 // Dedicated Apps Sitemap
 seoRouter.get(['/sitemap-apps.xml', '/sitemap_apps.xml', '/sitemap-apps.xml.gz', '/sitemap_apps.xml.gz'], async (req, res) => {
   const data = await getLiveData();
-  const xml = generateAppsSitemapXml(data.apps || [], HOST);
+  const xml = generateAppsSitemapXml(data.apps || [], HOST, data.settings?.logo_url || data.settings?.favicon_url);
   sendXmlOrGzip(req, res, xml, 3600);
 });
 
@@ -83,7 +91,8 @@ seoRouter.get(['/sitemap-static.xml', '/sitemap_static.xml', '/sitemap-static.xm
     latestNewsDate,
     latestVideoDate,
     settingsDate,
-    apps: data.apps || []
+    apps: data.apps || [],
+    settings: data.settings
   });
   sendXmlOrGzip(req, res, xml, 86400);
 });
@@ -91,7 +100,7 @@ seoRouter.get(['/sitemap-static.xml', '/sitemap_static.xml', '/sitemap-static.xm
 // Dedicated Videos Sitemap
 seoRouter.get(['/sitemap-videos.xml', '/sitemap_videos.xml', '/sitemap-videos.xml.gz', '/sitemap_videos.xml.gz'], async (req, res) => {
   const data = await getLiveData();
-  const xml = generateVideosSitemapXml(data.videos || [], HOST);
+  const xml = generateVideosSitemapXml(data.videos || [], HOST, data.settings?.logo_url || data.settings?.favicon_url);
   sendXmlOrGzip(req, res, xml, 86400);
 });
 

@@ -1,4 +1,4 @@
-import { escapeHtml, getOptimizedImageUrl, normalizeIsoDate, getImageMimeType } from './utils';
+import { escapeHtml, getOptimizedImageUrl, normalizeIsoDate, getImageMimeType, isExplicitWidescreenOgUrl } from './utils';
 
 export interface MetaBuilderParams {
   title: string;
@@ -6,6 +6,8 @@ export interface MetaBuilderParams {
   keywords: string;
   canonicalUrl: string;
   pageOgImage: string;
+  ogImageWidth?: number;
+  ogImageHeight?: number;
   siteTitle: string;
   targetApp?: any;
   targetNews?: any;
@@ -14,7 +16,9 @@ export interface MetaBuilderParams {
   faviconIco: string;
   favicon32: string;
   favicon16: string;
+  favicon48?: string;
   favicon180: string;
+  favicon192?: string;
   cssPreloadTag?: string;
   jsonLdSchema: string;
   isNotFound: boolean;
@@ -30,6 +34,8 @@ export function buildMetaTags(params: MetaBuilderParams): string {
     keywords,
     canonicalUrl,
     pageOgImage,
+    ogImageWidth: explicitOgWidth,
+    ogImageHeight: explicitOgHeight,
     siteTitle,
     targetApp,
     targetNews,
@@ -38,7 +44,9 @@ export function buildMetaTags(params: MetaBuilderParams): string {
     faviconIco,
     favicon32,
     favicon16,
+    favicon48,
     favicon180,
+    favicon192,
     jsonLdSchema,
     isNotFound,
     isNoIndex,
@@ -54,22 +62,26 @@ export function buildMetaTags(params: MetaBuilderParams): string {
   const ogType = pageType === 'news' ? 'article' : 'website';
 
   // Search engine thumbnails & unpadded square icon fallback:
-  // When an app does not feature a custom widescreen og_image_url, use clean 1:1 square format (f_auto,q_auto,w_512)
-  // for og:image, twitter:image, and meta[name="thumbnail"] rather than letterboxing with w_1200,h_630,c_pad,b_auto
+  // - On /app/* without a custom widescreen og_image_url: use clean 1:1 square app icon (f_auto,q_auto,w_512)
+  // - On /news/*: use article hero image
+  // - On website pages (/, /about, /categories, etc.): pageOgImage is already resolved via resolveSiteOgImage()
+  //   (exact 512x512 PNG Website Logo when og_image_url is blank, or 1200x630 custom OG when configured)
   const customAppOgImage = targetApp ? getField(targetApp, 'og_image_url') : '';
-  const rawTargetIcon = targetApp ? (getField(targetApp, 'icon_url') || getField(targetApp, 'logo_url') || customAppOgImage) : '';
+  const isWidescreenAppOg = isExplicitWidescreenOgUrl(customAppOgImage);
+  const rawTargetIcon = targetApp ? ((!isWidescreenAppOg && customAppOgImage) || getField(targetApp, 'icon_url') || getField(targetApp, 'logo_url') || customAppOgImage) : '';
   const rawNewsHero = (pageType === 'news' && targetNews) ? (getField(targetNews, 'image') || getField(targetNews, 'image_url') || getField(targetNews, 'logo_url') || getField(targetNews, 'og_image_url')) : '';
   const squareAppIcon = rawTargetIcon ? getOptimizedImageUrl(rawTargetIcon, 512) : '';
+  const isUnpaddedAppSquare = Boolean(targetApp && !isWidescreenAppOg && squareAppIcon);
+  const effectiveOgImage = isUnpaddedAppSquare ? squareAppIcon : pageOgImage;
   const searchThumbnail = squareAppIcon
     ? squareAppIcon
-    : (rawNewsHero ? getOptimizedImageUrl(rawNewsHero, 1200) : pageOgImage);
+    : (rawNewsHero ? getOptimizedImageUrl(rawNewsHero, 1200) : effectiveOgImage);
 
-  const isUnpaddedAppSquare = Boolean(targetApp && !customAppOgImage && squareAppIcon);
-  const effectiveOgImage = isUnpaddedAppSquare ? squareAppIcon : pageOgImage;
-  const isSquareOg = isUnpaddedAppSquare || effectiveOgImage.includes('w_512');
-  const ogImageWidth = isSquareOg ? '512' : '1200';
-  const ogImageHeight = isSquareOg ? '512' : '630';
+  const isSquareOg = isUnpaddedAppSquare || explicitOgWidth === 512 || (effectiveOgImage.includes('w_512') && !effectiveOgImage.includes('w_1200'));
+  const ogImageWidth = String(explicitOgWidth || (isSquareOg ? 512 : 1200));
+  const ogImageHeight = String(explicitOgHeight || (isSquareOg ? 512 : 630));
   const ogImageMimeType = getImageMimeType(effectiveOgImage);
+  const twitterCardType = isSquareOg ? 'summary' : 'summary_large_image';
 
   const articleMetaTags = (() => {
     if (pageType !== 'news' || !targetNews) return '';
@@ -89,6 +101,15 @@ export function buildMetaTags(params: MetaBuilderParams): string {
     ].filter(Boolean).join('\n    ');
   })();
 
+  const faviconLinks = [
+    `<link data-rh="true" rel="icon" type="image/x-icon" href="${escapeHtml(faviconIco)}">`,
+    favicon48 ? `<link data-rh="true" rel="icon" type="image/png" sizes="48x48" href="${escapeHtml(favicon48)}">` : '',
+    `<link data-rh="true" rel="icon" type="image/png" sizes="32x32" href="${escapeHtml(favicon32)}">`,
+    `<link data-rh="true" rel="icon" type="image/png" sizes="16x16" href="${escapeHtml(favicon16)}">`,
+    favicon192 ? `<link data-rh="true" rel="icon" type="image/png" sizes="192x192" href="${escapeHtml(favicon192)}">` : '',
+    `<link data-rh="true" rel="apple-touch-icon" sizes="180x180" href="${escapeHtml(favicon180)}">`
+  ].filter(Boolean).join('\n    ');
+
   if (pageType === 'gateway') {
     const noindexRule = 'noindex, nofollow, noarchive, nosnippet, noimageindex, notranslate';
     return `
@@ -105,10 +126,7 @@ export function buildMetaTags(params: MetaBuilderParams): string {
     <meta data-rh="true" name="gptbot" content="${noindexRule}">
     <meta data-rh="true" name="claudebot" content="${noindexRule}">
     <meta data-rh="true" name="perplexitybot" content="${noindexRule}">
-    <link data-rh="true" rel="icon" type="image/x-icon" href="${faviconIco}">
-    <link data-rh="true" rel="icon" type="image/png" sizes="32x32" href="${favicon32}">
-    <link data-rh="true" rel="icon" type="image/png" sizes="16x16" href="${favicon16}">
-    <link data-rh="true" rel="apple-touch-icon" sizes="180x180" href="${favicon180}">
+    ${faviconLinks}
   `;
   }
 
@@ -131,26 +149,25 @@ export function buildMetaTags(params: MetaBuilderParams): string {
     <meta data-rh="true" property="og:description" content="${escapedDesc}">
     <meta data-rh="true" property="og:type" content="${ogType}">
     <meta data-rh="true" property="og:url" content="${canonicalUrl}">
-    <meta data-rh="true" property="og:image" content="${effectiveOgImage}">
-    <meta data-rh="true" property="og:image:secure_url" content="${effectiveOgImage}">
+    <meta data-rh="true" property="og:image" content="${escapeHtml(effectiveOgImage)}">
+    <meta data-rh="true" property="og:image:secure_url" content="${escapeHtml(effectiveOgImage)}">
     <meta data-rh="true" property="og:image:type" content="${ogImageMimeType}">
     <meta data-rh="true" property="og:image:width" content="${ogImageWidth}">
     <meta data-rh="true" property="og:image:height" content="${ogImageHeight}">
+    <meta data-rh="true" property="og:image:alt" content="${escapedTitle}">
     ${articleMetaTags}
-    <meta data-rh="true" name="twitter:card" content="summary_large_image">
+    <meta data-rh="true" name="twitter:card" content="${twitterCardType}">
     <meta data-rh="true" name="twitter:url" content="${canonicalUrl}">
     <meta data-rh="true" name="twitter:title" content="${escapedTitle}">
     <meta data-rh="true" name="twitter:description" content="${escapedDesc}">
-    <meta data-rh="true" name="twitter:image" content="${effectiveOgImage}">
-    <meta data-rh="true" name="thumbnail" content="${searchThumbnail}">
-    <meta data-rh="true" itemprop="image" content="${searchThumbnail}">
-    <meta data-rh="true" itemprop="thumbnailUrl" content="${searchThumbnail}">
-    <link data-rh="true" rel="image_src" href="${searchThumbnail}">
+    <meta data-rh="true" name="twitter:image" content="${escapeHtml(effectiveOgImage)}">
+    <meta data-rh="true" name="twitter:image:alt" content="${escapedTitle}">
+    <meta data-rh="true" name="thumbnail" content="${escapeHtml(searchThumbnail)}">
+    <meta data-rh="true" itemprop="image" content="${escapeHtml(searchThumbnail)}">
+    <meta data-rh="true" itemprop="thumbnailUrl" content="${escapeHtml(searchThumbnail)}">
+    <link data-rh="true" rel="image_src" href="${escapeHtml(searchThumbnail)}">
     ${!shouldNoIndex ? `<link data-rh="true" rel="canonical" href="${canonicalUrl}">` : ''}
-    <link data-rh="true" rel="icon" type="image/x-icon" href="${faviconIco}">
-    <link data-rh="true" rel="icon" type="image/png" sizes="32x32" href="${favicon32}">
-    <link data-rh="true" rel="icon" type="image/png" sizes="16x16" href="${favicon16}">
-    <link data-rh="true" rel="apple-touch-icon" sizes="180x180" href="${favicon180}">
+    ${faviconLinks}
     ${isHomePage ? `<link data-rh="true" rel="manifest" href="/site.webmanifest">` : ''}
     ${(() => {
       if (targetApp && getField(targetApp, 'icon_url')) {

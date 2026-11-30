@@ -13,6 +13,7 @@ export interface GlobalSettings {
   meta_description: string;
   logo_url: string;
   favicon_url: string;
+  og_image_url?: string;
   helpline_whatsapp: string;
   helpline_telegram: string;
   support_email: string;
@@ -34,6 +35,7 @@ export interface GlobalSettings {
   important_notice?: string;
   categories: string[];
   banners: Banner[];
+  banner_scroll_seconds?: number;
   last_updated?: string;
   secure_index_title?: string;
   secure_index_subtitle?: string;

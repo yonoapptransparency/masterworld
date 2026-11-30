@@ -32,7 +32,8 @@ import {
   setRuntimeCatalogApps,
   getConsolidatedReviewsForApp,
   syncReviewsToLocalServer,
-  resolveCanonicalAppIdentity
+  resolveCanonicalAppIdentity,
+  fetchRecentLiveReviews
 } from '../../lib/communityFirebase';
 import {
   fetchAdminReviewsList,
@@ -121,17 +122,17 @@ export const AdminReviewsTab: React.FC<AdminReviewsTabProps> = ({
       const stats = communityCatalogStats as any;
       if (stats && (stats.totalReviews !== undefined || stats.publishedReviews !== undefined)) {
         return {
-          total: Number(stats.totalReviews) || 576,
-          published: Number(stats.publishedReviews) || 576,
+          total: Number(stats.totalReviews) || 0,
+          published: Number(stats.publishedReviews) || 0,
           pending: Number(stats.pendingReviews) || 0,
           rejected: Number(stats.rejectedReviews) || 0,
           flagged: Number(stats.flaggedReviews) || 0,
-          averageRating: Number(stats.averageRating) || 4.2,
+          averageRating: Number(stats.averageRating) || 4.5,
           ratingDistribution: stats.ratingDistribution
         };
       }
     } catch (_) {}
-    return { total: 576, published: 576, pending: 0, rejected: 0, flagged: 0, averageRating: 4.2 };
+    return { total: 0, published: 0, pending: 0, rejected: 0, flagged: 0, averageRating: 4.5 };
   });
 
   const [appCountsMap, setAppCountsMap] = useState<Record<string, AppReviewCountsData>>(() => {
@@ -332,13 +333,30 @@ export const AdminReviewsTab: React.FC<AdminReviewsTabProps> = ({
     return appsList.filter(a => getAppStats(a).total > 0).length;
   }, [appsList, getAppStats]);
 
-  // Recent Catalog Reviews Feed for the main Matrix screen (Zero Quota, Instant)
+  // Live Recent Catalog Reviews Feed for the main Matrix screen (cached 5 min, 15 docs max)
+  const [liveRecentReviews, setLiveRecentReviews] = useState<ReviewData[]>([]);
+  useEffect(() => {
+    if (selectedAppId !== 'all') return;
+    let cancelled = false;
+    fetchRecentLiveReviews(15, false)
+      .then(list => {
+        if (!cancelled && Array.isArray(list) && list.length > 0) {
+          setLiveRecentReviews(list as ReviewData[]);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedAppId, bundleReadyTick]);
+
   const recentCatalogReviews = useMemo(() => {
     if (selectedAppId !== 'all') return [];
+    if (liveRecentReviews.length > 0) return liveRecentReviews.slice(0, 15);
     const all = getConsolidatedReviewsForApp('all');
     all.sort((a, b) => new Date(b.timestamp || 0).getTime() - new Date(a.timestamp || 0).getTime());
     return all.slice(0, 15) as ReviewData[];
-  }, [selectedAppId, appCountsMap, bundleReadyTick]);
+  }, [selectedAppId, liveRecentReviews, appCountsMap, bundleReadyTick]);
 
   // Selected App Object
   const selectedAppObject = useMemo(() => {

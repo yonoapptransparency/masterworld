@@ -1,5 +1,14 @@
 // src/lib/sitemapGenerator.ts
 // Standardized XML Sitemap Generation for RummyDex
+import {
+  getOptimizedImageUrl,
+  resolveSiteOgImage,
+  resolveSiteFavicons,
+  getSquareLogoImageUrl,
+  getOgImageUrl,
+  isExplicitWidescreenOgUrl,
+  ensureAbsoluteUrl
+} from '../seo/utils';
 
 export interface SitemapGenOptions {
   host?: string;
@@ -145,15 +154,17 @@ export function generateAppsSitemapXml(
     seenUrls.add(loc);
 
     const appDate = resolveItemTimestamp(app, STABLE_BASELINE_DATE);
-    let appImage = app.og_image_url || app.icon_url || siteLogo;
-    if (appImage && typeof appImage === 'string') {
-      appImage = appImage.trim();
-      if (!appImage.startsWith('http')) {
-        appImage = `${cleanHost}${appImage.startsWith('/') ? '' : '/'}${appImage}`;
-      }
-      if (appImage.includes('res.cloudinary.com')) {
-        appImage = appImage.replace(/\/upload\/(?:[a-zA-Z0-9_.,-]+\/)*(v\d+\/)/, '/upload/f_auto,q_auto,w_800/$1');
-      }
+    const safeAppOg = ensureAbsoluteUrl(typeof app.og_image_url === 'string' ? app.og_image_url : '', cleanHost);
+    const safeAppIcon = ensureAbsoluteUrl(typeof app.icon_url === 'string' ? app.icon_url : '', cleanHost);
+    const fallbackSquareLogo = getSquareLogoImageUrl(siteLogo, 512, cleanHost) || ensureAbsoluteUrl(siteLogo, cleanHost);
+    let appImage = '';
+    if (safeAppOg && isExplicitWidescreenOgUrl(safeAppOg)) {
+      appImage = getOgImageUrl(safeAppOg, cleanHost, false);
+    } else if (safeAppOg || safeAppIcon) {
+      const targetRaw = safeAppOg || safeAppIcon;
+      appImage = targetRaw.includes('res.cloudinary.com') ? getOptimizedImageUrl(targetRaw, 512) : targetRaw;
+    } else {
+      appImage = fallbackSquareLogo;
     }
     const appName = app.name || 'Application';
 
@@ -292,13 +303,14 @@ export function generateVideosSitemapXml(
     const itemDate = resolveItemTimestamp(item, now);
     const ytUrl = item.youtube_url || item.video_url || item.url || '';
     const ytId = extractYoutubeIdForSitemap(ytUrl);
-    let itemImage = item.thumbnail_url || item.image_url || (ytId ? `https://img.youtube.com/vi/${ytId}/hqdefault.jpg` : siteLogo);
-    if (itemImage && typeof itemImage === 'string') {
-      itemImage = itemImage.trim();
-      if (!itemImage.startsWith('http')) {
-        itemImage = `${cleanHost}${itemImage.startsWith('/') ? '' : '/'}${itemImage}`;
-      }
-    }
+    const safeCustomVideoThumb = ensureAbsoluteUrl(
+      String(item.og_image_url || item.thumbnail_url || item.image_url || ''),
+      cleanHost
+    );
+    const fallbackSquareLogo = getSquareLogoImageUrl(siteLogo, 512, cleanHost) || ensureAbsoluteUrl(siteLogo, cleanHost);
+    const itemImage = safeCustomVideoThumb
+      ? (safeCustomVideoThumb.includes('res.cloudinary.com') ? getOptimizedImageUrl(safeCustomVideoThumb, 1200) : safeCustomVideoThumb)
+      : (ytId ? `https://img.youtube.com/vi/${ytId}/hqdefault.jpg` : fallbackSquareLogo);
     const itemTitle = item.title || 'Video Walkthrough';
     const itemDesc = (item.seo_description || item.description || itemTitle).replace(/<[^>]*>?/gm, ' ').replace(/\s+/g, ' ').trim();
     const playerLoc = ytId ? `https://www.youtube.com/embed/${ytId}` : (ytUrl && ytUrl.startsWith('http') ? ytUrl : '');
@@ -346,6 +358,7 @@ export interface StaticSitemapDates {
   latestVideoDate?: string;
   settingsDate?: string;
   apps?: any[];
+  settings?: any;
 }
 
 const EXCLUDED_CATEGORY_TOKENS = new Set(['all apps', 'all', 'apps', 'general']);
@@ -412,13 +425,22 @@ export function generateStaticSitemapXml(
     { path: '/report-removal', priority: '0.3', changefreq: 'monthly', lastmod: infoDate }
   ];
 
-  let xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n`;
+  const resolvedHomeOg = resolveSiteOgImage(isObj ? datesOrFallback.settings : undefined, cleanHost);
+  const homeTitle = (isObj && (datesOrFallback.settings?.seo_title || datesOrFallback.settings?.site_title)) || 'RummyDex';
+
+  let xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">\n`;
   for (const page of staticPages) {
     xml += `  <url>\n`;
     xml += `    <loc>${cleanHost}${page.path === '/' ? '/' : page.path}</loc>\n`;
     xml += `    <lastmod>${page.lastmod}</lastmod>\n`;
     xml += `    <changefreq>${page.changefreq}</changefreq>\n`;
     xml += `    <priority>${page.priority}</priority>\n`;
+    if (page.path === '/' && resolvedHomeOg.url) {
+      xml += `    <image:image>\n`;
+      xml += `      <image:loc>${escapeXml(resolvedHomeOg.url)}</image:loc>\n`;
+      xml += `      <image:title>${escapeXml(homeTitle)}</image:title>\n`;
+      xml += `    </image:image>\n`;
+    }
     xml += `  </url>\n`;
   }
   xml += `</urlset>\n`;
@@ -532,7 +554,8 @@ export function generateAllSitemaps(
       latestNewsDate,
       latestVideoDate,
       settingsDate,
-      apps
+      apps,
+      settings
     }),
     'sitemap-developers.xml': generateDevelopersSitemapXml(host, latestDevDate)
   };
@@ -567,4 +590,56 @@ export function buildEdgeRouteManifest(data: { apps?: any[]; news?: any[]; video
     categories: canonicalCats
   };
 }
+
+// 8. Dynamic Web App Manifest (site.webmanifest) synced with Admin's Website Title & Square Logo
+export function generateWebManifestJson(
+  settings?: any,
+  host: string = 'https://www.rummydex.com'
+): string {
+  const cleanHost = host.replace(/\/$/, '');
+  const siteTitle = String(settings?.site_title || '').trim() || 'RummyDex';
+  const favicons = resolveSiteFavicons(settings, cleanHost);
+  const siteOg = resolveSiteOgImage(settings, cleanHost);
+
+  const icon192 = favicons.isCustom ? favicons.favicon192 : '/android-chrome-192x192.png';
+  const icon512 = favicons.isCustom ? siteOg.logoUrl : '/android-chrome-512x512.png';
+
+  return JSON.stringify(
+    {
+      id: '/',
+      start_url: '/',
+      scope: '/',
+      name: siteTitle,
+      short_name: siteTitle,
+      display: 'standalone',
+      orientation: 'portrait',
+      lang: 'en-IN',
+      icons: [
+        {
+          src: icon192,
+          sizes: '192x192',
+          type: 'image/png',
+          purpose: 'any maskable'
+        },
+        {
+          src: icon512,
+          sizes: '512x512',
+          type: 'image/png',
+          purpose: 'any maskable'
+        }
+      ],
+      theme_color: '#dc2626',
+      background_color: '#ffffff',
+      shortcuts: [
+        {
+          name: 'News',
+          url: '/news'
+        }
+      ]
+    },
+    null,
+    2
+  ) + '\n';
+}
+
 

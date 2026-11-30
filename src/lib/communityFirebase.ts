@@ -390,18 +390,575 @@ export function convertToFirestoreFields(data: Record<string, any>): Record<stri
   return fields;
 }
 
-// In-Memory cache for instant UI response
+// ============================================================================
+// RESILIENT LOW-QUOTA FIRESTORE REST ENGINE (rummydexcommunity)
+// ============================================================================
+
 const MEMORY_CACHE = new Map<string, { result: ReviewFetchResult; timestamp: number }>();
-const CACHE_TTL_MS = 60 * 1000;
+const CACHE_TTL_MS = 3 * 60 * 1000;
+
+const LIVE_CATALOG_STATS_TTL_MS = 5 * 60 * 1000;
+const LIVE_APP_REVIEWS_TTL_MS = 3 * 60 * 1000;
+const LIVE_RECENT_REVIEWS_TTL_MS = 5 * 60 * 1000;
+
+let _quotaCooldownUntil = 0;
+let _lastCatalogStatsFetchedAt = 0;
+let _catalogStatsIsLive = false;
+let _inFlightCatalogStats: Promise<any> | null = null;
+
+const LIVE_APP_REVIEWS_CACHE = new Map<string, { reviews: AdminReviewItem[]; timestamp: number }>();
+const LIVE_APP_INFLIGHT = new Map<string, Promise<AdminReviewItem[]>>();
+let _recentLiveReviewsCache: { reviews: AdminReviewItem[]; timestamp: number } | null = null;
+let _inFlightRecentReviews: Promise<AdminReviewItem[]> | null = null;
+
+export function isCommunityQuotaProtected(): boolean {
+  return Date.now() < _quotaCooldownUntil;
+}
+
+export async function firestoreFetchWithRetry(
+  url: string,
+  init: RequestInit = {},
+  options: { retries?: number; timeoutMs?: number } = {}
+): Promise<Response> {
+  const retries = options.retries ?? 2;
+  const timeoutMs = options.timeoutMs ?? 10000;
+
+  if (isCommunityQuotaProtected()) {
+    return new Response(JSON.stringify({ error: { code: 429, message: 'Quota cooldown active' } }), {
+      status: 429,
+      headers: { 'Content-Type': 'application/json' }
+    });
+  }
+
+  let lastErr: any = null;
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const res = await fetch(url, { ...init, signal: controller.signal });
+      clearTimeout(timer);
+
+      if (res.status === 429) {
+        _quotaCooldownUntil = Date.now() + 60 * 1000;
+        return res;
+      }
+      if (res.ok || (res.status >= 400 && res.status < 500)) {
+        return res;
+      }
+      if (attempt < retries) {
+        await new Promise(r => setTimeout(r, 350 * (attempt + 1) + Math.floor(Math.random() * 150)));
+        continue;
+      }
+      return res;
+    } catch (err: any) {
+      clearTimeout(timer);
+      lastErr = err;
+      if (attempt < retries) {
+        await new Promise(r => setTimeout(r, 350 * (attempt + 1) + Math.floor(Math.random() * 150)));
+        continue;
+      }
+    }
+  }
+  throw lastErr || new Error('Firestore network request failed');
+}
+
+function normalizeFirestoreDocToReview(doc: any): AdminReviewItem | null {
+  if (!doc || !doc.fields) return null;
+  const parsed = parseFirestoreFields(doc.fields);
+  const docId = (doc.name && typeof doc.name === 'string') ? (doc.name.split('/').pop() || parsed.id) : parsed.id;
+  if (!docId) return null;
+  const identity = resolveCanonicalAppIdentity(parsed.appId || parsed.app_id, parsed.appSlug, parsed.appName);
+  const ts = parsed.timestamp || parsed.created_at || doc.createTime || new Date().toISOString();
+  return {
+    id: String(docId),
+    appId: identity.idKey || String(parsed.appId || parsed.app_id || '').trim(),
+    appSlug: identity.slugKey || String(parsed.appSlug || '').trim(),
+    appName: identity.displayName || String(parsed.appName || '').trim(),
+    userName: String(parsed.userName || parsed.username || 'Player').trim() || 'Player',
+    rating: Math.max(1, Math.min(5, Math.round(Number(parsed.rating) || 5))),
+    reviewText: String(parsed.reviewText || parsed.comment || '').trim(),
+    timestamp: String(ts),
+    created_at: String(parsed.created_at || ts),
+    status: parsed.status || 'published',
+    helpful_count: Number(parsed.helpful_count) || 0,
+    isPinned: Boolean(parsed.isPinned),
+    reported: Boolean(parsed.reported),
+    report_count: Number(parsed.report_count) || 0,
+    source: parsed.source || 'community',
+    adminReply: parsed.adminReply || null,
+    updated_at: parsed.updated_at || doc.updateTime || undefined
+  };
+}
+
+function sortReviewsCanonical(list: AdminReviewItem[]): AdminReviewItem[] {
+  return [...list].sort((a, b) => {
+    if (a.isPinned && !b.isPinned) return -1;
+    if (!a.isPinned && b.isPinned) return 1;
+    const tB = parseRelativeOrIsoDate(b.timestamp || b.created_at).getTime();
+    const tA = parseRelativeOrIsoDate(a.timestamp || a.created_at).getTime();
+    return tB - tA;
+  });
+}
+
+function computeAppStatFromList(revs: AdminReviewItem[]): AppReviewCountsData {
+  const count = revs.length;
+  let pub = 0;
+  let pend = 0;
+  let rej = 0;
+  let flagged = 0;
+  let sum = 0;
+  const starCounts: Record<string, number> = { '1': 0, '2': 0, '3': 0, '4': 0, '5': 0 };
+  for (const r of revs) {
+    const st = r.status || 'published';
+    if (st === 'published') pub++;
+    else if (st === 'pending') pend++;
+    else if (st === 'rejected') rej++;
+    if (r.reported || (Number(r.report_count) || 0) > 0) flagged++;
+    const ratingNum = Math.max(1, Math.min(5, Math.round(Number(r.rating) || 5)));
+    starCounts[String(ratingNum)] = (starCounts[String(ratingNum)] || 0) + 1;
+    sum += ratingNum;
+  }
+  const avg = count > 0 ? Math.round((sum / count) * 10) / 10 : 4.5;
+  return {
+    total: count,
+    published: pub,
+    pending: pend,
+    rejected: rej,
+    flagged,
+    avgRating: avg,
+    ratingSum: sum,
+    starCounts
+  };
+}
+
+export async function fetchLiveCatalogStatsFromFirestore(force = false): Promise<{
+  globalStats: {
+    total: number;
+    published: number;
+    pending: number;
+    rejected: number;
+    flagged: number;
+    averageRating: number;
+    ratingDistribution: Record<string, number>;
+  };
+  appCounts: Record<string, AppReviewCountsData>;
+  isLive: boolean;
+} | null> {
+  const now = Date.now();
+  if (!force && _catalogStatsIsLive && memoryAtomicStats && (now - _lastCatalogStatsFetchedAt) < LIVE_CATALOG_STATS_TTL_MS) {
+    return {
+      globalStats: {
+        ...memoryAtomicStats.globalStats,
+        ratingDistribution: memoryAtomicStats.globalStats.ratingDistribution || { '1': 0, '2': 0, '3': 0, '4': 0, '5': 0 }
+      },
+      appCounts: memoryAtomicStats.appCounts,
+      isLive: true
+    };
+  }
+  if (!force && _inFlightCatalogStats) {
+    return _inFlightCatalogStats;
+  }
+
+  const task = (async () => {
+    try {
+      const cfg = getResolvedCommunityFirebaseConfig();
+      const url = `https://firestore.googleapis.com/v1/projects/${cfg.projectId}/databases/(default)/documents/community_store/catalog_stats?key=${encodeURIComponent(cfg.apiKey)}`;
+      const res = await firestoreFetchWithRetry(url, { method: 'GET' }, { retries: 2, timeoutMs: 9000 });
+      if (!res.ok) return null;
+
+      const doc = await res.json();
+      if (!doc || !doc.fields) return null;
+
+      const parsed = parseFirestoreFields(doc.fields);
+      const rawAppCounts = (parsed.appCounts && typeof parsed.appCounts === 'object') ? parsed.appCounts : {};
+      const normalizedAppCounts: Record<string, AppReviewCountsData> = {};
+
+      for (const [rawKey, val] of Object.entries(rawAppCounts)) {
+        if (!val || typeof val !== 'object') continue;
+        const v: any = val;
+        const cleanKey = String(rawKey).toLowerCase().trim();
+        const total = Number(v.total) || 0;
+        const published = v.published !== undefined ? Number(v.published) : total;
+        const pending = Number(v.pending) || 0;
+        const rejected = Number(v.rejected) || 0;
+        const flagged = Number(v.flagged) || 0;
+        const avgRating = Number(v.avgRating) || 4.5;
+        const starCounts = (v.starCounts && typeof v.starCounts === 'object')
+          ? {
+              '1': Number(v.starCounts['1']) || 0,
+              '2': Number(v.starCounts['2']) || 0,
+              '3': Number(v.starCounts['3']) || 0,
+              '4': Number(v.starCounts['4']) || 0,
+              '5': Number(v.starCounts['5']) || 0
+            }
+          : generateNaturalStarDistribution(avgRating, total);
+        const ratingSum = Number(v.ratingSum) || (
+          1 * Number(starCounts['1'] || 0) +
+          2 * Number(starCounts['2'] || 0) +
+          3 * Number(starCounts['3'] || 0) +
+          4 * Number(starCounts['4'] || 0) +
+          5 * Number(starCounts['5'] || 0)
+        );
+        const statObj: AppReviewCountsData = {
+          total,
+          published,
+          pending,
+          rejected,
+          flagged,
+          avgRating,
+          ratingSum,
+          starCounts
+        };
+        const identity = resolveCanonicalAppIdentity(cleanKey);
+        if (cleanKey) normalizedAppCounts[cleanKey] = statObj;
+        if (identity.idKey) normalizedAppCounts[identity.idKey] = statObj;
+        if (identity.slugKey) normalizedAppCounts[identity.slugKey] = statObj;
+      }
+
+      const rawDist = (parsed.ratingDistribution && typeof parsed.ratingDistribution === 'object')
+        ? parsed.ratingDistribution
+        : { '1': 0, '2': 0, '3': 0, '4': 0, '5': 0 };
+      const ratingDistribution: Record<string, number> = {
+        '1': Number(rawDist['1']) || 0,
+        '2': Number(rawDist['2']) || 0,
+        '3': Number(rawDist['3']) || 0,
+        '4': Number(rawDist['4']) || 0,
+        '5': Number(rawDist['5']) || 0
+      };
+
+      const totalReviews = Number(parsed.totalReviews) || 0;
+      const publishedReviews = parsed.publishedReviews !== undefined ? Number(parsed.publishedReviews) : totalReviews;
+      const pendingReviews = Number(parsed.pendingReviews) || 0;
+      const rejectedReviews = Number(parsed.rejectedReviews) || 0;
+      const flaggedReviews = Number(parsed.flaggedReviews) || 0;
+      const averageRating = Number(parsed.averageRating) || 4.5;
+
+      const result = {
+        globalStats: {
+          total: totalReviews,
+          published: publishedReviews,
+          pending: pendingReviews,
+          rejected: rejectedReviews,
+          flagged: flaggedReviews,
+          averageRating,
+          ratingDistribution
+        },
+        appCounts: normalizedAppCounts,
+        isLive: true
+      };
+
+      _catalogStatsIsLive = true;
+      _lastCatalogStatsFetchedAt = Date.now();
+      saveLiveAtomicReviewStats({ globalStats: result.globalStats, appCounts: result.appCounts }, true);
+      return result;
+    } catch (err) {
+      console.warn('[communityFirebase] fetchLiveCatalogStatsFromFirestore notice:', err);
+      return null;
+    }
+  })().finally(() => {
+    _inFlightCatalogStats = null;
+  });
+
+  _inFlightCatalogStats = task;
+  return task;
+}
+
+export async function fetchLiveAppReviewsFromFirestore(
+  appIdOrSlug: string,
+  fallbackSlug?: string,
+  options: { force?: boolean; limit?: number; onlyPublished?: boolean; reconcile?: boolean } = {}
+): Promise<AdminReviewItem[] | null> {
+  const identity = resolveCanonicalAppIdentity(appIdOrSlug, fallbackSlug);
+  const cacheKey = identity.idKey || identity.slugKey || String(appIdOrSlug || '').toLowerCase().trim();
+  if (!cacheKey) return null;
+
+  const now = Date.now();
+  const cached = LIVE_APP_REVIEWS_CACHE.get(cacheKey);
+  if (!options.force && cached && (now - cached.timestamp) < LIVE_APP_REVIEWS_TTL_MS) {
+    const list = options.onlyPublished ? cached.reviews.filter(r => (r.status || 'published') === 'published') : cached.reviews;
+    return options.limit ? list.slice(0, options.limit) : list;
+  }
+
+  const inflightKey = `${cacheKey}:${options.limit || 'all'}`;
+  if (!options.force && LIVE_APP_INFLIGHT.has(inflightKey)) {
+    const res = await LIVE_APP_INFLIGHT.get(inflightKey)!;
+    const list = options.onlyPublished ? res.filter(r => (r.status || 'published') === 'published') : res;
+    return options.limit ? list.slice(0, options.limit) : list;
+  }
+
+  const task = (async (): Promise<AdminReviewItem[]> => {
+    const cfg = getResolvedCommunityFirebaseConfig();
+    const runQueryUrl = `https://firestore.googleapis.com/v1/projects/${cfg.projectId}/databases/(default)/documents:runQuery?key=${encodeURIComponent(cfg.apiKey)}`;
+
+    const runFieldQuery = async (fieldPath: 'appId' | 'appSlug', value: string): Promise<AdminReviewItem[]> => {
+      if (!value) return [];
+      const structuredQuery: any = {
+        from: [{ collectionId: 'reviews' }],
+        where: {
+          fieldFilter: {
+            field: { fieldPath },
+            op: 'EQUAL',
+            value: { stringValue: value }
+          }
+        }
+      };
+      if (options.limit && options.limit > 0) {
+        structuredQuery.limit = Math.min(500, options.limit);
+      }
+      const res = await firestoreFetchWithRetry(
+        runQueryUrl,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ structuredQuery })
+        },
+        { retries: 2, timeoutMs: 10000 }
+      );
+      if (!res.ok) {
+        throw new Error(`Firestore runQuery HTTP ${res.status}`);
+      }
+      const rows = await res.json();
+      if (!Array.isArray(rows)) return [];
+      const items: AdminReviewItem[] = [];
+      for (const row of rows) {
+        if (row && row.document) {
+          const norm = normalizeFirestoreDocToReview(row.document);
+          if (norm) items.push(norm);
+        }
+      }
+      return items;
+    };
+
+    const runInFieldQuery = async (fieldPath: 'appId' | 'appSlug', values: string[]): Promise<AdminReviewItem[]> => {
+      const cleanVals = Array.from(new Set(values.map(v => String(v || '').trim()).filter(Boolean)));
+      if (cleanVals.length === 0) return [];
+      if (cleanVals.length === 1) return runFieldQuery(fieldPath, cleanVals[0]);
+      const structuredQuery: any = {
+        from: [{ collectionId: 'reviews' }],
+        where: {
+          fieldFilter: {
+            field: { fieldPath },
+            op: 'IN',
+            value: {
+              arrayValue: {
+                values: cleanVals.map(v => ({ stringValue: v }))
+              }
+            }
+          }
+        }
+      };
+      if (options.limit && options.limit > 0) {
+        structuredQuery.limit = Math.min(500, options.limit);
+      }
+      const res = await firestoreFetchWithRetry(
+        runQueryUrl,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ structuredQuery })
+        },
+        { retries: 2, timeoutMs: 10000 }
+      );
+      if (!res.ok) {
+        throw new Error(`Firestore runQuery IN HTTP ${res.status}`);
+      }
+      const rows = await res.json();
+      if (!Array.isArray(rows)) return [];
+      const items: AdminReviewItem[] = [];
+      for (const row of rows) {
+        if (row && row.document) {
+          const norm = normalizeFirestoreDocToReview(row.document);
+          if (norm) items.push(norm);
+        }
+      }
+      return items;
+    };
+
+    const appIdCandidates = Array.from(new Set([identity.idKey, identity.slugKey, String(appIdOrSlug || '').trim(), String(fallbackSlug || '').trim()].filter(Boolean)));
+    const appSlugCandidates = Array.from(new Set([identity.slugKey, identity.idKey, String(fallbackSlug || '').trim()].filter(Boolean)));
+    const queries: Promise<AdminReviewItem[]>[] = [];
+    if (appIdCandidates.length > 0) {
+      queries.push(runInFieldQuery('appId', appIdCandidates));
+    }
+    if (appSlugCandidates.length > 0) {
+      queries.push(runInFieldQuery('appSlug', appSlugCandidates));
+    }
+    if (queries.length === 0) {
+      queries.push(runFieldQuery('appId', cacheKey));
+    }
+
+    const settled = await Promise.allSettled(queries);
+    const anySucceeded = settled.some(s => s.status === 'fulfilled');
+    if (!anySucceeded) {
+      throw new Error('All live Firestore app review queries failed');
+    }
+
+    const dedup = new Map<string, AdminReviewItem>();
+    for (const s of settled) {
+      if (s.status !== 'fulfilled') continue;
+      for (const rev of s.value) {
+        if (rev && rev.id && !dedup.has(rev.id)) {
+          dedup.set(rev.id, rev);
+        }
+      }
+    }
+
+    const sorted = sortReviewsCanonical(Array.from(dedup.values()));
+    // Only cache as full app list when not artificially truncated
+    if (!options.limit || sorted.length < options.limit) {
+      const entry = { reviews: sorted, timestamp: Date.now() };
+      LIVE_APP_REVIEWS_CACHE.set(cacheKey, entry);
+      if (identity.idKey) LIVE_APP_REVIEWS_CACHE.set(identity.idKey, entry);
+      if (identity.slugKey) LIVE_APP_REVIEWS_CACHE.set(identity.slugKey, entry);
+
+      // Self-healing reconciliation: ensure outside matrix card == inside header == actual live reviews
+      if (options.reconcile !== false && _catalogStatsIsLive && memoryAtomicStats) {
+        reconcileSingleAppAtomicStats(identity.idKey, identity.slugKey, sorted);
+      }
+    }
+
+    return sorted;
+  })().finally(() => {
+    LIVE_APP_INFLIGHT.delete(inflightKey);
+  });
+
+  LIVE_APP_INFLIGHT.set(inflightKey, task);
+  try {
+    const full = await task;
+    const list = options.onlyPublished ? full.filter(r => (r.status || 'published') === 'published') : full;
+    return options.limit ? list.slice(0, options.limit) : list;
+  } catch (err) {
+    console.warn('[communityFirebase] fetchLiveAppReviewsFromFirestore fallback notice:', err);
+    return null;
+  }
+}
+
+export async function fetchRecentLiveReviews(limit = 15, force = false): Promise<AdminReviewItem[]> {
+  const now = Date.now();
+  if (!force && _recentLiveReviewsCache && (now - _recentLiveReviewsCache.timestamp) < LIVE_RECENT_REVIEWS_TTL_MS) {
+    return _recentLiveReviewsCache.reviews.slice(0, limit);
+  }
+  if (!force && _inFlightRecentReviews) {
+    const list = await _inFlightRecentReviews;
+    return list.slice(0, limit);
+  }
+
+  const task = (async (): Promise<AdminReviewItem[]> => {
+    try {
+      const cfg = getResolvedCommunityFirebaseConfig();
+      const runQueryUrl = `https://firestore.googleapis.com/v1/projects/${cfg.projectId}/databases/(default)/documents:runQuery?key=${encodeURIComponent(cfg.apiKey)}`;
+      const res = await firestoreFetchWithRetry(
+        runQueryUrl,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            structuredQuery: {
+              from: [{ collectionId: 'reviews' }],
+              orderBy: [{ field: { fieldPath: 'timestamp' }, direction: 'DESCENDING' }],
+              limit: Math.max(15, Math.min(50, limit))
+            }
+          })
+        },
+        { retries: 1, timeoutMs: 8000 }
+      );
+      if (!res.ok) return [];
+      const rows = await res.json();
+      if (!Array.isArray(rows)) return [];
+      const items: AdminReviewItem[] = [];
+      for (const row of rows) {
+        if (row && row.document) {
+          const norm = normalizeFirestoreDocToReview(row.document);
+          if (norm) items.push(norm);
+        }
+      }
+      _recentLiveReviewsCache = { reviews: items, timestamp: Date.now() };
+      return items;
+    } catch (_) {
+      return [];
+    }
+  })().finally(() => {
+    _inFlightRecentReviews = null;
+  });
+
+  _inFlightRecentReviews = task;
+  const list = await task;
+  return list.slice(0, limit);
+}
+
+/**
+ * Self-heals a single app's atomic stats when live Firestore documents are loaded,
+ * adjusting global totals strictly by delta (newAppStat - oldAppStat) so global counts can NEVER drift or be clobbered.
+ */
+function reconcileSingleAppAtomicStats(idKey: string, slugKey: string, liveAppReviews: AdminReviewItem[]) {
+  if (!memoryAtomicStats || !_catalogStatsIsLive) return;
+  const targetKeys = Array.from(new Set([idKey, slugKey].filter(Boolean)));
+  if (targetKeys.length === 0) return;
+
+  const computed = computeAppStatFromList(liveAppReviews);
+  const existing = (idKey && memoryAtomicStats.appCounts[idKey]) || (slugKey && memoryAtomicStats.appCounts[slugKey]) || null;
+
+  const prevTotal = Number(existing?.total) || 0;
+  const prevPub = Number(existing?.published) || 0;
+  const prevPend = Number(existing?.pending) || 0;
+  const prevRej = Number(existing?.rejected) || 0;
+  const prevFlag = Number(existing?.flagged) || 0;
+  const prevStars = (existing as any)?.starCounts || { '1': 0, '2': 0, '3': 0, '4': 0, '5': 0 };
+
+  const isSame =
+    existing &&
+    prevTotal === computed.total &&
+    prevPub === computed.published &&
+    prevPend === computed.pending &&
+    prevRej === computed.rejected &&
+    prevFlag === computed.flagged &&
+    Math.abs((Number(existing.avgRating) || 0) - computed.avgRating) < 0.05 &&
+    ['1', '2', '3', '4', '5'].every(s => (Number(prevStars[s]) || 0) === (Number((computed.starCounts as any)?.[s]) || 0));
+
+  if (isSame) return;
+
+  const nextAppCounts = { ...memoryAtomicStats.appCounts };
+  for (const k of targetKeys) {
+    nextAppCounts[k] = computed;
+  }
+
+  const nextGlobal = { ...memoryAtomicStats.globalStats };
+  nextGlobal.total = Math.max(0, (Number(nextGlobal.total) || 0) + (computed.total - prevTotal));
+  nextGlobal.published = Math.max(0, (Number(nextGlobal.published) || 0) + (computed.published - prevPub));
+  nextGlobal.pending = Math.max(0, (Number(nextGlobal.pending) || 0) + (computed.pending - prevPend));
+  nextGlobal.rejected = Math.max(0, (Number(nextGlobal.rejected) || 0) + (computed.rejected - prevRej));
+  nextGlobal.flagged = Math.max(0, (Number(nextGlobal.flagged) || 0) + (computed.flagged - prevFlag));
+
+  const nextDist = { ...(nextGlobal.ratingDistribution || { '1': 0, '2': 0, '3': 0, '4': 0, '5': 0 }) };
+  let gSum = 0;
+  let gCnt = 0;
+  for (const s of ['1', '2', '3', '4', '5']) {
+    const deltaS = (Number((computed.starCounts as any)?.[s]) || 0) - (Number(prevStars[s]) || 0);
+    nextDist[s] = Math.max(0, (Number(nextDist[s]) || 0) + deltaS);
+    gSum += Number(s) * nextDist[s];
+    gCnt += nextDist[s];
+  }
+  nextGlobal.ratingDistribution = nextDist;
+  if (gCnt > 0) {
+    nextGlobal.averageRating = Math.round((gSum / gCnt) * 10) / 10;
+  }
+
+  saveLiveAtomicReviewStats({ globalStats: nextGlobal, appCounts: nextAppCounts }, true);
+  scheduleDebouncedFirestoreStatsSync(targetKeys, nextAppCounts, nextGlobal);
+}
 
 export function invalidateReviewCache(appId?: string, appSlug?: string) {
   if (!appId && !appSlug) {
     MEMORY_CACHE.clear();
+    LIVE_APP_REVIEWS_CACHE.clear();
+    _recentLiveReviewsCache = null;
     return;
   }
-  const keys = [appId, appSlug].filter(Boolean).map(k => String(k).trim());
+  const identity = resolveCanonicalAppIdentity(appId, appSlug);
+  const keys = Array.from(new Set([appId, appSlug, identity.idKey, identity.slugKey].filter(Boolean).map(k => String(k).trim())));
   keys.forEach(k => {
     MEMORY_CACHE.delete(k);
+    LIVE_APP_REVIEWS_CACHE.delete(k.toLowerCase());
     if (typeof window !== 'undefined') {
       try {
         localStorage.removeItem(`cache_rev_${k}`);
@@ -729,6 +1286,36 @@ export async function fetchLiveReviews(options: {
       }
     }
 
+    // 3. Live Community Firebase overlay for real human visitors in browser (0 reads for SSR/Node/crawlers!)
+    const isHumanBrowser =
+      typeof window !== 'undefined' &&
+      typeof navigator !== 'undefined' &&
+      !/googlebot|google-inspectiontool|bingbot|slurp|duckduckbot|baiduspider|yandexbot|crawler|spider|lighthouse|chrome-lighthouse|headless/i.test(navigator.userAgent || '');
+
+    if (isHumanBrowser && (canonicalId || canonicalSlug)) {
+      try {
+        const liveAppReviews = await fetchLiveAppReviewsFromFirestore(canonicalId || canonicalSlug, canonicalSlug, {
+          limit: 40,
+          onlyPublished: true,
+          reconcile: false
+        });
+        if (Array.isArray(liveAppReviews) && liveAppReviews.length > 0) {
+          const mergedById = new Map<string, any>();
+          for (const lr of liveAppReviews) {
+            if (lr && lr.id) mergedById.set(lr.id, lr);
+          }
+          if (Array.isArray(rawReviews)) {
+            for (const sr of rawReviews) {
+              if (sr && sr.id && !mergedById.has(sr.id)) {
+                mergedById.set(sr.id, sr);
+              }
+            }
+          }
+          rawReviews = Array.from(mergedById.values());
+        }
+      } catch (_) {}
+    }
+
     let list: any[] = rawReviews && Array.isArray(rawReviews) ? rawReviews.filter((r: any) => isReviewStrictlyForApp(r, targets, matchedApp?.category)) : [];
 
     // Filter
@@ -799,7 +1386,52 @@ export async function fetchLiveReviews(options: {
 }
 
 /**
- * Public Review Submission: Stored optimistically in client localStorage and forwarded to server moderation pipeline
+ * Direct Firestore write helper for rummydexcommunity/reviews (works in both browser & Node server)
+ */
+async function persistReviewDocToFirestore(review: {
+  id: string;
+  appId: string;
+  appSlug: string;
+  appName: string;
+  userName: string;
+  rating: number;
+  reviewText: string;
+  timestamp: string;
+  status: string;
+  helpful_count: number;
+  isPinned: boolean;
+  reported: boolean;
+  report_count: number;
+  source: string;
+  adminReply?: any;
+}): Promise<boolean> {
+  try {
+    const cfg = getResolvedCommunityFirebaseConfig();
+    const fields = convertToFirestoreFields({
+      ...review,
+      created_at: review.timestamp,
+      updated_at: new Date().toISOString()
+    });
+    const url = `https://firestore.googleapis.com/v1/projects/${cfg.projectId}/databases/(default)/documents/reviews/${encodeURIComponent(review.id)}?key=${encodeURIComponent(cfg.apiKey)}`;
+    const res = await firestoreFetchWithRetry(
+      url,
+      {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ fields })
+      },
+      { retries: 2, timeoutMs: 10000 }
+    );
+    return res.ok;
+  } catch (err) {
+    console.warn('[communityFirebase] persistReviewDocToFirestore notice:', err);
+    return false;
+  }
+}
+
+/**
+ * Public Review Submission: Persists live to rummydexcommunity Firestore (both browser & server)
+ * and updates optimistic local cache + atomic stats without quota burn.
  */
 export async function submitLiveReview(data: {
   appId: string;
@@ -810,15 +1442,17 @@ export async function submitLiveReview(data: {
   reviewText: string;
   turnstileToken?: string;
 }): Promise<{ success: boolean; review?: PublicReview; error?: string }> {
-  const cleanAppId = String(data.appId || '').trim();
-  const cleanAppSlug = String(data.appSlug || '').trim();
-  const cleanAppName = String(data.appName || '').trim();
+  const identity = resolveCanonicalAppIdentity(data.appId, data.appSlug, data.appName);
+  const cleanAppId = identity.idKey || String(data.appId || '').trim();
+  const cleanAppSlug = identity.slugKey || String(data.appSlug || '').trim();
+  const cleanAppName = identity.displayName || String(data.appName || '').trim();
   const cleanUserName = String(data.userName || '').trim() || 'Player';
   const cleanRating = Math.max(1, Math.min(5, Math.round(Number(data.rating) || 5)));
   const cleanComment = String(data.reviewText || '').trim();
 
-  const generatedId = `rev_local_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
-  const cleanDate = formatReviewDate();
+  const generatedId = `rev_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+  const nowIso = new Date().toISOString();
+  const cleanDate = formatReviewDate(nowIso);
 
   let newReview: PublicReview = {
     id: generatedId,
@@ -832,7 +1466,7 @@ export async function submitLiveReview(data: {
     comment: cleanComment,
     reviewText: cleanComment,
     created_at: cleanDate,
-    timestamp: new Date().toISOString(),
+    timestamp: nowIso,
     helpful_count: 0,
     reported: false,
     report_count: 0,
@@ -841,12 +1475,15 @@ export async function submitLiveReview(data: {
     adminReply: null
   };
 
+  let persistedViaApi = false;
+
   if (typeof window !== 'undefined') {
     try {
       const apiRes = await fetch('/api/v1/public/community/reviews', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          id: generatedId,
           appId: cleanAppId,
           appSlug: cleanAppSlug,
           appName: cleanAppName,
@@ -856,14 +1493,48 @@ export async function submitLiveReview(data: {
           turnstileToken: data.turnstileToken
         })
       });
-      if (apiRes.ok) {
+      const cType = apiRes.headers.get('content-type') || '';
+      if (apiRes.ok && cType.includes('application/json')) {
         const json = await apiRes.json();
         if (json?.review?.id) {
           newReview = { ...newReview, id: json.review.id };
         }
+        persistedViaApi = Boolean(json?.success);
       }
     } catch (_) {}
+  }
 
+  // On server OR static edge hosting where Express API isn't mounted, write directly to live rummydexcommunity Firestore!
+  if (!persistedViaApi) {
+    await persistReviewDocToFirestore({
+      id: newReview.id,
+      appId: cleanAppId,
+      appSlug: cleanAppSlug,
+      appName: cleanAppName,
+      userName: cleanUserName,
+      rating: cleanRating,
+      reviewText: cleanComment,
+      timestamp: nowIso,
+      status: 'published',
+      helpful_count: 0,
+      isPinned: false,
+      reported: false,
+      report_count: 0,
+      source: 'community',
+      adminReply: null
+    });
+    if (_catalogStatsIsLive) {
+      applyAtomicDeltaOnReviewAdded({
+        appId: cleanAppId,
+        appSlug: cleanAppSlug,
+        appName: cleanAppName,
+        rating: cleanRating,
+        status: 'published'
+      });
+    }
+  }
+
+  if (typeof window !== 'undefined') {
     try {
       const storageKey = `local_user_reviews_${cleanAppId}`;
       const existing = JSON.parse(localStorage.getItem(storageKey) || '[]');
@@ -874,16 +1545,19 @@ export async function submitLiveReview(data: {
       }
       invalidateReviewCache(cleanAppId, cleanAppSlug);
     } catch (_) {}
+  } else {
+    invalidateReviewCache(cleanAppId, cleanAppSlug);
   }
 
   return { success: true, review: newReview };
 }
 
 /**
- * Vote Helpful: Stored in client localStorage and forwarded to server
+ * Vote Helpful: Persists helpful vote to live rummydexcommunity Firestore + client localStorage
  */
 export async function voteLiveReviewHelpful(reviewId: string, appId?: string): Promise<boolean> {
   if (!reviewId) return false;
+  let persistedViaApi = false;
 
   if (typeof window !== 'undefined') {
     try {
@@ -893,11 +1567,40 @@ export async function voteLiveReviewHelpful(reviewId: string, appId?: string): P
     } catch (e) {}
 
     try {
-      await fetch('/api/v1/public/community/reviews/helpful', {
+      const res = await fetch('/api/v1/public/community/reviews/helpful', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ reviewId, appId })
       });
+      persistedViaApi = res.ok;
+    } catch (_) {}
+  }
+
+  if (!persistedViaApi) {
+    try {
+      const cfg = getResolvedCommunityFirebaseConfig();
+      const commitUrl = `https://firestore.googleapis.com/v1/projects/${cfg.projectId}/databases/(default)/documents:commit?key=${encodeURIComponent(cfg.apiKey)}`;
+      const docPath = `projects/${cfg.projectId}/databases/(default)/documents/reviews/${reviewId}`;
+      await firestoreFetchWithRetry(
+        commitUrl,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            writes: [
+              {
+                transform: {
+                  document: docPath,
+                  fieldTransforms: [
+                    { fieldPath: 'helpful_count', increment: { integerValue: '1' } }
+                  ]
+                }
+              }
+            ]
+          })
+        },
+        { retries: 1, timeoutMs: 8000 }
+      );
     } catch (_) {}
   }
 
@@ -905,7 +1608,7 @@ export async function voteLiveReviewHelpful(reviewId: string, appId?: string): P
 }
 
 /**
- * Report Review: Flag stored in client localStorage and forwarded to server moderation queue
+ * Report Review: Persists flag to live rummydexcommunity Firestore + client localStorage
  */
 export async function reportLiveReview(data: {
   reviewId: string;
@@ -914,6 +1617,7 @@ export async function reportLiveReview(data: {
   details?: string;
 }): Promise<boolean> {
   if (!data.reviewId) return false;
+  let persistedViaApi = false;
 
   if (typeof window !== 'undefined') {
     try {
@@ -923,11 +1627,32 @@ export async function reportLiveReview(data: {
     } catch (e) {}
 
     try {
-      await fetch('/api/v1/public/community/reviews/report', {
+      const res = await fetch('/api/v1/public/community/reviews/report', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(data)
       });
+      persistedViaApi = res.ok;
+    } catch (_) {}
+  }
+
+  if (!persistedViaApi) {
+    try {
+      const cfg = getResolvedCommunityFirebaseConfig();
+      const url = `https://firestore.googleapis.com/v1/projects/${cfg.projectId}/databases/(default)/documents/reviews/${encodeURIComponent(data.reviewId)}?updateMask.fieldPaths=reported&updateMask.fieldPaths=updated_at&key=${encodeURIComponent(cfg.apiKey)}`;
+      const fields = convertToFirestoreFields({
+        reported: true,
+        updated_at: new Date().toISOString()
+      });
+      await firestoreFetchWithRetry(
+        url,
+        {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ fields })
+        },
+        { retries: 1, timeoutMs: 8000 }
+      );
     } catch (_) {}
   }
 
@@ -1083,41 +1808,28 @@ export interface AdminReviewsListResponse {
 
 export async function fetchAllFirestoreRestReviews(): Promise<AdminReviewItem[]> {
   const allReviews: AdminReviewItem[] = [];
+  const seenIds = new Set<string>();
   try {
     const cfg = getResolvedCommunityFirebaseConfig();
     let nextPageToken = '';
-    const baseUrl = `https://firestore.googleapis.com/v1/projects/${cfg.projectId}/databases/(default)/documents/reviews?pageSize=100&key=${cfg.apiKey}`;
+    const baseUrl = `https://firestore.googleapis.com/v1/projects/${cfg.projectId}/databases/(default)/documents/reviews?pageSize=300&key=${encodeURIComponent(cfg.apiKey)}`;
+    let pageCount = 0;
 
-    while (true) {
+    while (pageCount < 60) {
+      pageCount++;
       const pageUrl = baseUrl + (nextPageToken ? `&pageToken=${encodeURIComponent(nextPageToken)}` : '');
-      const res = await fetch(pageUrl);
+      const res = await firestoreFetchWithRetry(pageUrl, { method: 'GET' }, { retries: 2, timeoutMs: 12000 });
       if (!res.ok) break;
 
       const data = await res.json();
       if (data && Array.isArray(data.documents)) {
-        data.documents.forEach((doc: any) => {
-          if (doc && doc.fields) {
-            const parsed = parseFirestoreFields(doc.fields);
-            const docId = doc.name?.split('/').pop() || parsed.id;
-            allReviews.push({
-              id: docId,
-              appId: parsed.appId || '',
-              appSlug: parsed.appSlug || '',
-              appName: parsed.appName || '',
-              userName: parsed.userName || parsed.username || 'Anonymous',
-              rating: Number(parsed.rating) || 5,
-              reviewText: parsed.reviewText || parsed.comment || '',
-              timestamp: parsed.timestamp || parsed.created_at || new Date().toISOString(),
-              status: parsed.status || 'published',
-              helpful_count: Number(parsed.helpful_count) || 0,
-              isPinned: Boolean(parsed.isPinned),
-              reported: Boolean(parsed.reported),
-              report_count: Number(parsed.report_count) || 0,
-              source: parsed.source || 'community',
-              adminReply: parsed.adminReply || null
-            });
+        for (const doc of data.documents) {
+          const norm = normalizeFirestoreDocToReview(doc);
+          if (norm && !seenIds.has(norm.id)) {
+            seenIds.add(norm.id);
+            allReviews.push(norm);
           }
-        });
+        }
       }
 
       if (!data.nextPageToken) break;
@@ -1130,9 +1842,7 @@ export async function fetchAllFirestoreRestReviews(): Promise<AdminReviewItem[]>
 }
 
 export async function fetchAdminCommunityOverviewStats(force: boolean = false): Promise<AdminCommunityStats> {
-  // Check live atomic stats in memory / storage first
-  const liveAtomic = getLiveAtomicReviewStatsSync();
-
+  // 1. Try server overview endpoint (uses server's 1-read cached live rummydexcommunity stats)
   try {
     const res = await safeAdminFetch(`/api/v1/admin/community/overview${force ? '?force=true' : ''}`);
     const cType = res.headers.get('content-type') || '';
@@ -1140,30 +1850,77 @@ export async function fetchAdminCommunityOverviewStats(force: boolean = false): 
       const data = await res.json();
       if (data.success && data.metrics) {
         const m = data.metrics;
-        const total = m.totalReviews || liveAtomic?.globalStats?.total || 0;
+        const total = Number(m.totalReviews) || 0;
+        const published = m.publishedCount !== undefined ? Number(m.publishedCount) : (Number(m.publishedReviews) || total);
+        const pending = Number(m.pendingCount ?? m.pendingReviews ?? 0);
+        const rejected = Number(m.rejectedCount ?? m.rejectedReviews ?? 0);
+        const flagged = Number(m.flaggedCount ?? m.flaggedReviews ?? 0);
+        const avg = Number(m.averageRating) || 4.5;
+        const appCounts = m.appCounts || {};
+
+        if (total > 0 || Object.keys(appCounts).length > 0) {
+          _catalogStatsIsLive = true;
+          _lastCatalogStatsFetchedAt = Date.now();
+          saveLiveAtomicReviewStats({
+            globalStats: {
+              total,
+              published,
+              pending,
+              rejected,
+              flagged,
+              averageRating: avg,
+              ratingDistribution: m.ratingDistribution
+            },
+            appCounts
+          }, false);
+        }
+
         return {
           totalReviews: total,
-          publishedReviews: m.publishedCount || m.publishedReviews || liveAtomic?.globalStats?.published || 0,
-          pendingReviews: m.pendingCount !== undefined ? m.pendingCount : (liveAtomic?.globalStats?.pending || 0),
-          rejectedReviews: m.rejectedCount || liveAtomic?.globalStats?.rejected || 0,
-          flaggedReviews: m.flaggedCount || liveAtomic?.globalStats?.flagged || 0,
-          totalReports: m.totalReports || 0,
-          pendingReports: m.pendingReportsCount || 0,
-          averageRating: m.averageRating || liveAtomic?.globalStats?.averageRating || 4.8,
-          ratingDistribution: m.ratingDistribution || liveAtomic?.globalStats?.ratingDistribution,
+          publishedReviews: published,
+          pendingReviews: pending,
+          rejectedReviews: rejected,
+          flaggedReviews: flagged,
+          totalReports: Number(m.totalReports) || 0,
+          pendingReports: Number(m.pendingReportsCount) || 0,
+          averageRating: avg,
+          ratingDistribution: m.ratingDistribution,
           appCoverageCount: m.appCoverageCount,
           liveStatus: 'live',
-          statusMessage: `${data.projectId || 'rummydexcommunity'} Connected`,
+          statusMessage: `${data.projectId || 'rummydexcommunity'} Live Connected`,
           projectId: data.projectId || 'rummydexcommunity',
           topApps: data.topApps || [],
           recentReviews: data.recentReviews || [],
-          appCounts: m.appCounts || liveAtomic?.appCounts || {}
+          appCounts
         };
       }
     }
   } catch (_) {}
 
-  // Fallback to live atomic stats if available
+  // 2. Direct 1-read live probe to rummydexcommunity/community_store/catalog_stats
+  const liveFirestore = await fetchLiveCatalogStatsFromFirestore(force);
+  if (liveFirestore) {
+    return {
+      totalReviews: liveFirestore.globalStats.total,
+      publishedReviews: liveFirestore.globalStats.published,
+      pendingReviews: liveFirestore.globalStats.pending,
+      rejectedReviews: liveFirestore.globalStats.rejected,
+      flaggedReviews: liveFirestore.globalStats.flagged,
+      totalReports: 0,
+      pendingReports: 0,
+      averageRating: liveFirestore.globalStats.averageRating,
+      ratingDistribution: liveFirestore.globalStats.ratingDistribution as any,
+      liveStatus: 'live',
+      statusMessage: 'rummydexcommunity Live Connected',
+      projectId: 'rummydexcommunity',
+      topApps: [],
+      recentReviews: [],
+      appCounts: liveFirestore.appCounts
+    };
+  }
+
+  // 3. Fallback to cached atomic stats or local static baseline ONLY when offline
+  const liveAtomic = getLiveAtomicReviewStatsSync();
   if (liveAtomic && liveAtomic.globalStats && liveAtomic.globalStats.total > 0) {
     return {
       totalReviews: liveAtomic.globalStats.total,
@@ -1175,7 +1932,7 @@ export async function fetchAdminCommunityOverviewStats(force: boolean = false): 
       pendingReports: 0,
       averageRating: liveAtomic.globalStats.averageRating || 4.5,
       liveStatus: 'live',
-      statusMessage: 'rummydexcommunity Live (Atomic Shield)',
+      statusMessage: 'rummydexcommunity Cached (Offline Fallback)',
       projectId: 'rummydexcommunity',
       topApps: [],
       recentReviews: [],
@@ -1183,19 +1940,18 @@ export async function fetchAdminCommunityOverviewStats(force: boolean = false): 
     };
   }
 
-  // Fallback to local catalog stats
   const catStats = (communityCatalogStats as any) || {};
   return {
-    totalReviews: Number(catStats.totalReviews) || 632,
-    publishedReviews: Number(catStats.publishedReviews) || 630,
-    pendingReviews: Number(catStats.pendingReviews) || 2,
+    totalReviews: Number(catStats.totalReviews) || 0,
+    publishedReviews: Number(catStats.publishedReviews) || 0,
+    pendingReviews: Number(catStats.pendingReviews) || 0,
     rejectedReviews: Number(catStats.rejectedReviews) || 0,
-    flaggedReviews: 0,
+    flaggedReviews: Number(catStats.flaggedReviews) || 0,
     totalReports: 0,
     pendingReports: 0,
     averageRating: Number(catStats.averageRating) || 4.5,
-    liveStatus: 'live',
-    statusMessage: 'rummydexcommunity Live (Atomic Shield)',
+    liveStatus: 'error',
+    statusMessage: 'rummydexcommunity Offline',
     projectId: 'rummydexcommunity',
     topApps: [],
     recentReviews: [],
@@ -1406,10 +2162,7 @@ export async function fetchAdminReviewsList(params: {
   page?: number;
   refresh?: boolean;
 }): Promise<AdminReviewsListResponse & { page?: number; totalPages?: number; total?: number; appSummary?: AppReviewCountsData }> {
-  // Always ensure static bundle is loaded before computing reviews or stats
-  await getStaticReviewsBundle();
-
-  // 1. Try server route first when running in browser (full-stack Express server)
+  // 1. Try server route first when running in browser (server uses low-quota cached live Firestore queries)
   if (typeof window !== 'undefined') {
     try {
       const query = new URLSearchParams();
@@ -1427,14 +2180,10 @@ export async function fetchAdminReviewsList(params: {
       const cType = res.headers.get('content-type') || '';
       if (res.ok && cType.includes('application/json')) {
         const data = await res.json();
-        // Only use server response if we have zero local unsynced overrides/custom reviews, or merge them cleanly
-        const hasLocalChanges =
-          getAdminCustomReviews().length > 0 ||
-          Object.keys(getAdminOverrides()).length > 0 ||
-          Object.keys(getAdminDeletedMap()).length > 0;
-
-        if (!hasLocalChanges && data && Array.isArray(data.reviews)) {
+        if (data && Array.isArray(data.reviews)) {
           if (data.globalStats && data.appCounts) {
+            _catalogStatsIsLive = true;
+            _lastCatalogStatsFetchedAt = Date.now();
             saveLiveAtomicReviewStats({ globalStats: data.globalStats, appCounts: data.appCounts }, false);
           }
           return {
@@ -1453,21 +2202,46 @@ export async function fetchAdminReviewsList(params: {
     } catch (_) {}
   }
 
-  // 2. Authoritative Client/Shared Consolidation Engine (100% parity with outer matrix & inner header)
-  const allReviews = getConsolidatedReviewsForApp(params.appId);
+  // 2. Direct On-Demand Live Firestore Query (ONLY for the clicked app — zero full-collection scan!)
+  let allReviews: AdminReviewItem[] = [];
+  let loadedFromLive = false;
 
-  // Recompute authoritative atomic catalog stats so globalStats and appCounts NEVER revert to stale static JSON
-  const liveStats = computeAuthoritativeAtomicCatalogStats();
-  saveLiveAtomicReviewStats(liveStats, false);
+  if (params.appId && params.appId !== 'all') {
+    const liveAppRevs = await fetchLiveAppReviewsFromFirestore(params.appId, undefined, {
+      force: Boolean(params.refresh),
+      reconcile: true
+    });
+    if (Array.isArray(liveAppRevs)) {
+      allReviews = liveAppRevs;
+      loadedFromLive = true;
+    }
+  } else {
+    const recentLive = await fetchRecentLiveReviews(Math.max(20, Number(params.limit) || 50), Boolean(params.refresh));
+    if (recentLive.length > 0) {
+      allReviews = recentLive;
+      loadedFromLive = true;
+    }
+  }
+
+  if (!loadedFromLive) {
+    await getStaticReviewsBundle();
+    allReviews = getConsolidatedReviewsForApp(params.appId);
+  }
+
+  const liveStats = (await fetchLiveCatalogStatsFromFirestore(false)) || getLiveAtomicReviewStatsSync();
 
   // Compute exact unfiltered summary for the target app
   let appSummary: AppReviewCountsData | undefined = undefined;
   if (params.appId && params.appId !== 'all') {
-    const identity = resolveCanonicalAppIdentity(params.appId);
-    appSummary =
-      liveStats.appCounts[identity.slugKey] ||
-      liveStats.appCounts[identity.idKey] ||
-      liveStats.appCounts[params.appId.toLowerCase().trim()];
+    if (loadedFromLive) {
+      appSummary = computeAppStatFromList(allReviews);
+    } else {
+      const identity = resolveCanonicalAppIdentity(params.appId);
+      appSummary =
+        liveStats.appCounts[identity.slugKey] ||
+        liveStats.appCounts[identity.idKey] ||
+        liveStats.appCounts[params.appId.toLowerCase().trim()];
+    }
   }
 
   // 3. Apply Filters
@@ -1509,9 +2283,9 @@ export async function fetchAdminReviewsList(params: {
       return Number(a.rating || 5) - Number(b.rating || 5);
     }
     if (params.sortBy === 'oldest') {
-      return new Date(a.timestamp || 0).getTime() - new Date(b.timestamp || 0).getTime();
+      return parseRelativeOrIsoDate(a.timestamp || a.created_at).getTime() - parseRelativeOrIsoDate(b.timestamp || b.created_at).getTime();
     }
-    return new Date(b.timestamp || 0).getTime() - new Date(a.timestamp || 0).getTime();
+    return parseRelativeOrIsoDate(b.timestamp || b.created_at).getTime() - parseRelativeOrIsoDate(a.timestamp || a.created_at).getTime();
   });
 
   // 5. Pagination
@@ -1535,7 +2309,7 @@ export async function fetchAdminReviewsList(params: {
 }
 
 // ============================================================================
-// LIVE ATOMIC REVIEWS & RATINGS ENGINE (Deterministic Zero-Drift & Zero-Quota)
+// LIVE ATOMIC REVIEWS & RATINGS ENGINE (1-Read Cached + Delta-Synced)
 // ============================================================================
 
 const ADMIN_ATOMIC_STATS_KEY = 'admin_atomic_review_stats';
@@ -1566,11 +2340,7 @@ export function getLiveAtomicReviewStatsSync(): {
   };
   appCounts: Record<string, AppReviewCountsData>;
 } {
-  if (_cachedStaticReviews && Object.keys(_cachedStaticReviews).length > 0) {
-    const computed = computeAuthoritativeAtomicCatalogStats();
-    memoryAtomicStats = { ...computed, lastSynced: Date.now() };
-    return computed;
-  }
+  // Prefer live in-memory atomic stats first (never overwrite live 2,509+ stats with stale static JSON!)
   if (memoryAtomicStats && memoryAtomicStats.appCounts && Object.keys(memoryAtomicStats.appCounts).length > 0) {
     return memoryAtomicStats;
   }
@@ -1589,13 +2359,13 @@ export function getLiveAtomicReviewStatsSync(): {
   const catStats = (communityCatalogStats as any) || {};
   const baseline = {
     globalStats: {
-      total: Number(catStats.totalReviews) || 576,
-      published: Number(catStats.publishedReviews) || 576,
+      total: Number(catStats.totalReviews) || 0,
+      published: Number(catStats.publishedReviews) || 0,
       pending: Number(catStats.pendingReviews) || 0,
       rejected: Number(catStats.rejectedReviews) || 0,
       flagged: Number(catStats.flaggedReviews) || 0,
-      averageRating: Number(catStats.averageRating) || 4.2,
-      ratingDistribution: catStats.ratingDistribution || { "1": 8, "2": 18, "3": 75, "4": 248, "5": 227 }
+      averageRating: Number(catStats.averageRating) || 4.5,
+      ratingDistribution: catStats.ratingDistribution || { '1': 0, '2': 0, '3': 0, '4': 0, '5': 0 }
     },
     appCounts: { ...((catStats.appCounts as Record<string, AppReviewCountsData>) || {}) }
   };
@@ -1665,6 +2435,11 @@ async function syncAtomicStatsToFirestore(
   globalStats: any
 ) {
   try {
+    // Anti-clobber guard: never write stale/empty global totals to live Firestore unless stats are confirmed live
+    if (!_catalogStatsIsLive && (!globalStats?.total || globalStats.total <= 0)) {
+      return;
+    }
+
     const cfg = getResolvedCommunityFirebaseConfig();
     const fieldsToPatch: Record<string, any> = {
       _rest_admin_bypass: { stringValue: 'aistudio_preview_bypass_key' },
@@ -1672,7 +2447,8 @@ async function syncAtomicStatsToFirestore(
       publishedReviews: { integerValue: String(globalStats.published || 0) },
       pendingReviews: { integerValue: String(globalStats.pending || 0) },
       rejectedReviews: { integerValue: String(globalStats.rejected || 0) },
-      averageRating: { doubleValue: Number((globalStats.averageRating || 4.2).toFixed(1)) },
+      flaggedReviews: { integerValue: String(globalStats.flagged || 0) },
+      averageRating: { doubleValue: Number((globalStats.averageRating || 4.5).toFixed(1)) },
       updated_at: { stringValue: new Date().toISOString() }
     };
 
@@ -1682,9 +2458,19 @@ async function syncAtomicStatsToFirestore(
       'updateMask.fieldPaths=publishedReviews',
       'updateMask.fieldPaths=pendingReviews',
       'updateMask.fieldPaths=rejectedReviews',
+      'updateMask.fieldPaths=flaggedReviews',
       'updateMask.fieldPaths=averageRating',
       'updateMask.fieldPaths=updated_at'
     ];
+
+    if (globalStats.ratingDistribution && typeof globalStats.ratingDistribution === 'object') {
+      const distFields: Record<string, any> = {};
+      for (const s of ['1', '2', '3', '4', '5']) {
+        distFields[s] = { integerValue: String(Number(globalStats.ratingDistribution[s]) || 0) };
+      }
+      fieldsToPatch.ratingDistribution = { mapValue: { fields: distFields } };
+      updateMaskParams.push('updateMask.fieldPaths=ratingDistribution');
+    }
 
     const appCountsFields: Record<string, any> = {};
     for (const key of updatedAppKeys) {
@@ -1725,12 +2511,16 @@ async function syncAtomicStatsToFirestore(
       };
     }
 
-    const url = `https://firestore.googleapis.com/v1/projects/${cfg.projectId}/databases/(default)/documents/community_store/catalog_stats?${updateMaskParams.join('&')}&key=${cfg.apiKey}`;
-    const res = await fetch(url, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ fields: fieldsToPatch })
-    });
+    const url = `https://firestore.googleapis.com/v1/projects/${cfg.projectId}/databases/(default)/documents/community_store/catalog_stats?${updateMaskParams.join('&')}&key=${encodeURIComponent(cfg.apiKey)}`;
+    const res = await firestoreFetchWithRetry(
+      url,
+      {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ fields: fieldsToPatch })
+      },
+      { retries: 2, timeoutMs: 10000 }
+    );
     if (!res.ok) {
       console.warn('[communityFirebase] Firestore atomic sync notice:', res.status);
     }
@@ -1739,8 +2529,69 @@ async function syncAtomicStatsToFirestore(
   }
 }
 
+function updateLiveAppCacheInPlace(
+  updater: (reviews: AdminReviewItem[]) => AdminReviewItem[],
+  appId?: string,
+  appSlug?: string
+) {
+  const identity = resolveCanonicalAppIdentity(appId, appSlug);
+  const keys = Array.from(new Set([identity.idKey, identity.slugKey, String(appId || '').toLowerCase().trim(), String(appSlug || '').toLowerCase().trim()].filter(Boolean)));
+  const updatedEntries = new Set<any>();
+
+  for (const k of keys) {
+    const entry = LIVE_APP_REVIEWS_CACHE.get(k);
+    if (entry && !updatedEntries.has(entry)) {
+      entry.reviews = sortReviewsCanonical(updater(entry.reviews));
+      entry.timestamp = Date.now();
+      updatedEntries.add(entry);
+    }
+  }
+
+  // If no app keys were provided, update all cached app buckets & recent cache
+  if (keys.length === 0) {
+    for (const entry of LIVE_APP_REVIEWS_CACHE.values()) {
+      if (!updatedEntries.has(entry)) {
+        entry.reviews = sortReviewsCanonical(updater(entry.reviews));
+        entry.timestamp = Date.now();
+        updatedEntries.add(entry);
+      }
+    }
+  }
+
+  if (_recentLiveReviewsCache) {
+    _recentLiveReviewsCache = {
+      reviews: updater(_recentLiveReviewsCache.reviews),
+      timestamp: Date.now()
+    };
+  }
+}
+
+function findReviewInLiveCaches(reviewId: string): AdminReviewItem | null {
+  for (const entry of LIVE_APP_REVIEWS_CACHE.values()) {
+    const hit = entry.reviews.find(r => r && r.id === reviewId);
+    if (hit) return hit;
+  }
+  if (_recentLiveReviewsCache) {
+    const hit = _recentLiveReviewsCache.reviews.find(r => r && r.id === reviewId);
+    if (hit) return hit;
+  }
+  return getConsolidatedReviewsForApp('all').find(r => r && r.id === reviewId) || null;
+}
+
 export function recomputeAndBroadcastAtomicStats(affectedAppId?: string, affectedAppSlug?: string) {
   const identity = resolveCanonicalAppIdentity(affectedAppId, affectedAppSlug);
+  // Anti-clobber guard: when live Firestore catalog_stats is loaded, NEVER overwrite it from static JSON!
+  if (_catalogStatsIsLive && memoryAtomicStats) {
+    saveLiveAtomicReviewStats(memoryAtomicStats, true);
+    if (identity.allKeys.length > 0) {
+      scheduleDebouncedFirestoreStatsSync(
+        Array.from(new Set([identity.idKey, identity.slugKey].filter(Boolean))),
+        memoryAtomicStats.appCounts,
+        memoryAtomicStats.globalStats
+      );
+    }
+    return memoryAtomicStats;
+  }
   const recomputed = computeAuthoritativeAtomicCatalogStats();
   saveLiveAtomicReviewStats(recomputed, true);
   scheduleDebouncedFirestoreStatsSync(identity.allKeys, recomputed.appCounts, recomputed.globalStats);
@@ -1754,16 +2605,13 @@ export function applyAtomicDeltaOnReviewAdded(review: {
   rating: number;
   status?: string;
 }) {
-  if (_cachedStaticReviews && Object.keys(_cachedStaticReviews).length > 0) {
-    recomputeAndBroadcastAtomicStats(review.appId, review.appSlug);
-    return;
-  }
   const current = getLiveAtomicReviewStatsSync();
   const identity = resolveCanonicalAppIdentity(review.appId, review.appSlug, review.appName);
   const cleanRating = Math.max(1, Math.min(5, Math.round(Number(review.rating) || 5)));
   const status = review.status || 'published';
   const isPublished = status === 'published';
   const isPending = status === 'pending';
+  const isRejected = status === 'rejected';
 
   const targetKeys = Array.from(new Set([identity.idKey, identity.slugKey].filter(Boolean)));
   if (targetKeys.length === 0) return;
@@ -1793,6 +2641,7 @@ export function applyAtomicDeltaOnReviewAdded(review: {
   const newTotal = prevTotal + 1;
   const newPublished = isPublished ? (Number(baseExisting.published) || 0) + 1 : (Number(baseExisting.published) || 0);
   const newPending = isPending ? (Number(baseExisting.pending) || 0) + 1 : (Number(baseExisting.pending) || 0);
+  const newRejected = isRejected ? (Number(baseExisting.rejected) || 0) + 1 : (Number(baseExisting.rejected) || 0);
 
   const prevStarCounts = baseExisting.starCounts ? { ...baseExisting.starCounts } : { '1': 0, '2': 0, '3': 0, '4': 0, '5': 0 };
   prevStarCounts[String(cleanRating)] = (Number(prevStarCounts[String(cleanRating)]) || 0) + 1;
@@ -1808,6 +2657,7 @@ export function applyAtomicDeltaOnReviewAdded(review: {
     total: newTotal,
     published: newPublished,
     pending: newPending,
+    rejected: newRejected,
     avgRating: newAvg,
     ratingSum,
     starCounts: prevStarCounts
@@ -1818,15 +2668,14 @@ export function applyAtomicDeltaOnReviewAdded(review: {
   });
 
   const newGlobal = { ...current.globalStats };
-  newGlobal.total = (newGlobal.total || 0) + 1;
-  if (isPublished) newGlobal.published = (newGlobal.published || 0) + 1;
-  if (isPending) newGlobal.pending = (newGlobal.pending || 0) + 1;
+  newGlobal.total = (Number(newGlobal.total) || 0) + 1;
+  if (isPublished) newGlobal.published = (Number(newGlobal.published) || 0) + 1;
+  if (isPending) newGlobal.pending = (Number(newGlobal.pending) || 0) + 1;
+  if (isRejected) newGlobal.rejected = (Number(newGlobal.rejected) || 0) + 1;
 
-  if (!newGlobal.ratingDistribution) {
-    newGlobal.ratingDistribution = { "1": 8, "2": 18, "3": 75, "4": 248, "5": 227 };
-  }
-  newGlobal.ratingDistribution = { ...newGlobal.ratingDistribution };
-  newGlobal.ratingDistribution[String(cleanRating)] = (newGlobal.ratingDistribution[String(cleanRating)] || 0) + 1;
+  const prevDist = newGlobal.ratingDistribution || { '1': 0, '2': 0, '3': 0, '4': 0, '5': 0 };
+  newGlobal.ratingDistribution = { ...prevDist };
+  newGlobal.ratingDistribution[String(cleanRating)] = (Number(newGlobal.ratingDistribution[String(cleanRating)]) || 0) + 1;
 
   let globalSum = 0;
   let globalCount = 0;
@@ -1851,26 +2700,12 @@ export function applyAtomicDeltaOnReviewDeleted(review: {
   id?: string;
 }) {
   const identity = resolveCanonicalAppIdentity(review.appId, review.appSlug);
-  if (_cachedStaticReviews && Object.keys(_cachedStaticReviews).length > 0) {
-    recomputeAndBroadcastAtomicStats(identity.idKey, identity.slugKey);
-    if (typeof window !== 'undefined') {
-      window.dispatchEvent(new CustomEvent('community-review-deleted', {
-        detail: {
-          appId: identity.idKey,
-          appSlug: identity.slugKey,
-          reviewId: review.id,
-          id: review.id
-        }
-      }));
-    }
-    return;
-  }
-
   const current = getLiveAtomicReviewStatsSync();
   const cleanRating = Math.max(1, Math.min(5, Math.round(Number(review.rating) || 5)));
   const status = review.status || 'published';
   const isPublished = status === 'published';
   const isPending = status === 'pending';
+  const isRejected = status === 'rejected';
 
   const targetKeys = Array.from(new Set([identity.idKey, identity.slugKey].filter(Boolean)));
   if (targetKeys.length === 0) return;
@@ -1889,6 +2724,7 @@ export function applyAtomicDeltaOnReviewDeleted(review: {
   const newTotal = Math.max(0, prevTotal - 1);
   const newPublished = isPublished ? Math.max(0, (Number(baseExisting.published) || 1) - 1) : (Number(baseExisting.published) || 0);
   const newPending = isPending ? Math.max(0, (Number(baseExisting.pending) || 1) - 1) : (Number(baseExisting.pending) || 0);
+  const newRejected = isRejected ? Math.max(0, (Number(baseExisting.rejected) || 1) - 1) : (Number(baseExisting.rejected) || 0);
 
   const prevStarCounts = baseExisting.starCounts ? { ...baseExisting.starCounts } : { '1': 0, '2': 0, '3': 0, '4': 0, '5': 0 };
   prevStarCounts[String(cleanRating)] = Math.max(0, (Number(prevStarCounts[String(cleanRating)]) || 1) - 1);
@@ -1904,6 +2740,7 @@ export function applyAtomicDeltaOnReviewDeleted(review: {
     total: newTotal,
     published: newPublished,
     pending: newPending,
+    rejected: newRejected,
     avgRating: newAvg,
     ratingSum,
     starCounts: prevStarCounts
@@ -1914,13 +2751,24 @@ export function applyAtomicDeltaOnReviewDeleted(review: {
   });
 
   const newGlobal = { ...current.globalStats };
-  newGlobal.total = Math.max(0, (newGlobal.total || 1) - 1);
-  if (isPublished) newGlobal.published = Math.max(0, (newGlobal.published || 1) - 1);
-  if (isPending) newGlobal.pending = Math.max(0, (newGlobal.pending || 1) - 1);
+  newGlobal.total = Math.max(0, (Number(newGlobal.total) || 1) - 1);
+  if (isPublished) newGlobal.published = Math.max(0, (Number(newGlobal.published) || 1) - 1);
+  if (isPending) newGlobal.pending = Math.max(0, (Number(newGlobal.pending) || 1) - 1);
+  if (isRejected) newGlobal.rejected = Math.max(0, (Number(newGlobal.rejected) || 1) - 1);
 
-  if (newGlobal.ratingDistribution && newGlobal.ratingDistribution[String(cleanRating)]) {
+  if (newGlobal.ratingDistribution) {
     newGlobal.ratingDistribution = { ...newGlobal.ratingDistribution };
-    newGlobal.ratingDistribution[String(cleanRating)] = Math.max(0, newGlobal.ratingDistribution[String(cleanRating)] - 1);
+    newGlobal.ratingDistribution[String(cleanRating)] = Math.max(0, (Number(newGlobal.ratingDistribution[String(cleanRating)]) || 0) - 1);
+    let globalSum = 0;
+    let globalCount = 0;
+    for (let s = 1; s <= 5; s++) {
+      const c = Number(newGlobal.ratingDistribution[String(s)]) || 0;
+      globalSum += s * c;
+      globalCount += c;
+    }
+    if (globalCount > 0) {
+      newGlobal.averageRating = Math.round((globalSum / globalCount) * 10) / 10;
+    }
   }
 
   saveLiveAtomicReviewStats({ globalStats: newGlobal, appCounts: newAppCounts }, true);
@@ -1946,38 +2794,102 @@ export function applyAtomicDeltaOnStatusChange(
 ) {
   if (oldStatus === newStatus) return;
   const identity = resolveCanonicalAppIdentity(review.appId, review.appSlug);
-  if (_cachedStaticReviews && Object.keys(_cachedStaticReviews).length > 0) {
-    recomputeAndBroadcastAtomicStats(identity.idKey, identity.slugKey);
-    return;
-  }
-
   const current = getLiveAtomicReviewStatsSync();
   const targetKeys = Array.from(new Set([identity.idKey, identity.slugKey].filter(Boolean)));
   if (targetKeys.length === 0) return;
 
   const newAppCounts = { ...current.appCounts };
-  targetKeys.forEach(k => {
-    if (!newAppCounts[k]) return;
-    const existing = { ...newAppCounts[k] };
-    if (oldStatus === 'published') existing.published = Math.max(0, (existing.published || 1) - 1);
-    if (oldStatus === 'pending') existing.pending = Math.max(0, (existing.pending || 1) - 1);
-    if (oldStatus === 'rejected') existing.rejected = Math.max(0, (existing.rejected || 1) - 1);
+  let baseExisting: any = null;
+  for (const k of targetKeys) {
+    if (newAppCounts[k]) {
+      baseExisting = { ...newAppCounts[k] };
+      break;
+    }
+  }
+  if (baseExisting) {
+    if (oldStatus === 'published') baseExisting.published = Math.max(0, (Number(baseExisting.published) || 1) - 1);
+    if (oldStatus === 'pending') baseExisting.pending = Math.max(0, (Number(baseExisting.pending) || 1) - 1);
+    if (oldStatus === 'rejected') baseExisting.rejected = Math.max(0, (Number(baseExisting.rejected) || 1) - 1);
 
-    if (newStatus === 'published') existing.published = (existing.published || 0) + 1;
-    if (newStatus === 'pending') existing.pending = (existing.pending || 0) + 1;
-    if (newStatus === 'rejected') existing.rejected = (existing.rejected || 0) + 1;
+    if (newStatus === 'published') baseExisting.published = (Number(baseExisting.published) || 0) + 1;
+    if (newStatus === 'pending') baseExisting.pending = (Number(baseExisting.pending) || 0) + 1;
+    if (newStatus === 'rejected') baseExisting.rejected = (Number(baseExisting.rejected) || 0) + 1;
 
-    newAppCounts[k] = existing;
-  });
+    targetKeys.forEach(k => {
+      newAppCounts[k] = baseExisting;
+    });
+  }
 
   const newGlobal = { ...current.globalStats };
-  if (oldStatus === 'published') newGlobal.published = Math.max(0, (newGlobal.published || 1) - 1);
-  if (oldStatus === 'pending') newGlobal.pending = Math.max(0, (newGlobal.pending || 1) - 1);
-  if (oldStatus === 'rejected') newGlobal.rejected = Math.max(0, (newGlobal.rejected || 1) - 1);
+  if (oldStatus === 'published') newGlobal.published = Math.max(0, (Number(newGlobal.published) || 1) - 1);
+  if (oldStatus === 'pending') newGlobal.pending = Math.max(0, (Number(newGlobal.pending) || 1) - 1);
+  if (oldStatus === 'rejected') newGlobal.rejected = Math.max(0, (Number(newGlobal.rejected) || 1) - 1);
 
-  if (newStatus === 'published') newGlobal.published = (newGlobal.published || 0) + 1;
-  if (newStatus === 'pending') newGlobal.pending = (newGlobal.pending || 0) + 1;
-  if (newStatus === 'rejected') newGlobal.rejected = (newGlobal.rejected || 0) + 1;
+  if (newStatus === 'published') newGlobal.published = (Number(newGlobal.published) || 0) + 1;
+  if (newStatus === 'pending') newGlobal.pending = (Number(newGlobal.pending) || 0) + 1;
+  if (newStatus === 'rejected') newGlobal.rejected = (Number(newGlobal.rejected) || 0) + 1;
+
+  saveLiveAtomicReviewStats({ globalStats: newGlobal, appCounts: newAppCounts }, true);
+  scheduleDebouncedFirestoreStatsSync(targetKeys, newAppCounts, newGlobal);
+}
+
+export function applyAtomicDeltaOnRatingChange(
+  review: { appId?: string; appSlug?: string },
+  oldRating: number,
+  newRating: number
+) {
+  const cleanOld = Math.max(1, Math.min(5, Math.round(Number(oldRating) || 5)));
+  const cleanNew = Math.max(1, Math.min(5, Math.round(Number(newRating) || 5)));
+  if (cleanOld === cleanNew) return;
+
+  const identity = resolveCanonicalAppIdentity(review.appId, review.appSlug);
+  const current = getLiveAtomicReviewStatsSync();
+  const targetKeys = Array.from(new Set([identity.idKey, identity.slugKey].filter(Boolean)));
+  if (targetKeys.length === 0) return;
+
+  const newAppCounts = { ...current.appCounts };
+  let baseExisting: any = null;
+  for (const k of targetKeys) {
+    if (newAppCounts[k]) {
+      baseExisting = { ...newAppCounts[k] };
+      break;
+    }
+  }
+  if (baseExisting) {
+    const prevStars = baseExisting.starCounts ? { ...baseExisting.starCounts } : { '1': 0, '2': 0, '3': 0, '4': 0, '5': 0 };
+    prevStars[String(cleanOld)] = Math.max(0, (Number(prevStars[String(cleanOld)]) || 1) - 1);
+    prevStars[String(cleanNew)] = (Number(prevStars[String(cleanNew)]) || 0) + 1;
+    let ratingSum = 0;
+    let total = 0;
+    for (let s = 1; s <= 5; s++) {
+      const c = Number(prevStars[String(s)]) || 0;
+      ratingSum += s * c;
+      total += c;
+    }
+    baseExisting.starCounts = prevStars;
+    baseExisting.ratingSum = ratingSum;
+    baseExisting.avgRating = total > 0 ? Math.round((ratingSum / total) * 10) / 10 : cleanNew;
+    targetKeys.forEach(k => {
+      newAppCounts[k] = baseExisting;
+    });
+  }
+
+  const newGlobal = { ...current.globalStats };
+  if (newGlobal.ratingDistribution) {
+    newGlobal.ratingDistribution = { ...newGlobal.ratingDistribution };
+    newGlobal.ratingDistribution[String(cleanOld)] = Math.max(0, (Number(newGlobal.ratingDistribution[String(cleanOld)]) || 1) - 1);
+    newGlobal.ratingDistribution[String(cleanNew)] = (Number(newGlobal.ratingDistribution[String(cleanNew)]) || 0) + 1;
+    let gSum = 0;
+    let gCnt = 0;
+    for (let s = 1; s <= 5; s++) {
+      const c = Number(newGlobal.ratingDistribution[String(s)]) || 0;
+      gSum += s * c;
+      gCnt += c;
+    }
+    if (gCnt > 0) {
+      newGlobal.averageRating = Math.round((gSum / gCnt) * 10) / 10;
+    }
+  }
 
   saveLiveAtomicReviewStats({ globalStats: newGlobal, appCounts: newAppCounts }, true);
   scheduleDebouncedFirestoreStatsSync(targetKeys, newAppCounts, newGlobal);
@@ -1995,7 +2907,34 @@ export async function fetchAdminAppReviewCounts(force = false): Promise<{
   };
   appCounts: Record<string, AppReviewCountsData>;
 }> {
-  // Always load the static reviews bundle so we can compute 100% exact counts with 0 Firestore reads!
+  // 1. Try Express admin API first when in browser (server shares 1-read cached live catalog_stats)
+  if (typeof window !== 'undefined') {
+    try {
+      const res = await safeAdminFetch(`/api/v1/admin/community/app-counts${force ? '?force=true' : ''}`);
+      const cType = res.headers.get('content-type') || '';
+      if (res.ok && cType.includes('application/json')) {
+        const data = await res.json();
+        if (data && data.globalStats && data.appCounts && Object.keys(data.appCounts).length > 0) {
+          _catalogStatsIsLive = true;
+          _lastCatalogStatsFetchedAt = Date.now();
+          saveLiveAtomicReviewStats({ globalStats: data.globalStats, appCounts: data.appCounts }, true);
+          return { globalStats: data.globalStats, appCounts: data.appCounts };
+        }
+      }
+    } catch (_) {}
+  }
+
+  // 2. Direct 1-read live Firestore `community_store/catalog_stats` (cached 5 min, deduplicated)
+  const live = await fetchLiveCatalogStatsFromFirestore(force);
+  if (live) {
+    return { globalStats: live.globalStats, appCounts: live.appCounts };
+  }
+
+  // 3. Offline fallback ONLY: use last known cached/bundled stats without overwriting Firestore
+  const fallback = getLiveAtomicReviewStatsSync();
+  if (fallback && fallback.globalStats && fallback.globalStats.total > 0) {
+    return fallback;
+  }
   await getStaticReviewsBundle();
   const computed = computeAuthoritativeAtomicCatalogStats();
   saveLiveAtomicReviewStats(computed, true);
@@ -2003,12 +2942,171 @@ export async function fetchAdminAppReviewCounts(force = false): Promise<{
 }
 
 /**
- * Computes authoritative atomic review matrix for all apps strictly from the real consolidated reviews dataset.
- * Guarantees 100% mathematical identity between:
- *  1) Outside Catalog Matrix Card
- *  2) Inside App Header Atomic Counter
- *  3) Inside App Actual Review List
- *  4) Global Total & Average Rating Index
+ * Computes authoritative atomic review matrix from a provided list of live reviews (or offline static fallback).
+ */
+export function computeAtomicStatsFromReviewList(
+  reviews: AdminReviewItem[],
+  apps?: any[]
+): {
+  globalStats: {
+    total: number;
+    published: number;
+    pending: number;
+    rejected: number;
+    flagged: number;
+    averageRating: number;
+    ratingDistribution: Record<string, number>;
+  };
+  appCounts: Record<string, AppReviewCountsData>;
+  staticReviewsMap: Record<string, AdminReviewItem[]>;
+} {
+  if (Array.isArray(apps) && apps.length > 0) {
+    setRuntimeCatalogApps(apps);
+  }
+  const targetApps = (apps && apps.length > 0) ? apps : (staticData.apps || []);
+
+  const uniqueReviewsById = new Map<string, AdminReviewItem>();
+  for (const r of reviews) {
+    if (!r || !r.id || uniqueReviewsById.has(r.id)) continue;
+    uniqueReviewsById.set(r.id, r);
+  }
+
+  const appBuckets = new Map<string, { idKey: string; slugKey: string; displayName: string; reviews: AdminReviewItem[] }>();
+  const keyToBucket = new Map<string, { idKey: string; slugKey: string; displayName: string; reviews: AdminReviewItem[] }>();
+
+  const registerAppBucket = (idRaw?: string, slugRaw?: string, nameRaw?: string) => {
+    const idKey = String(idRaw || '').trim().toLowerCase();
+    const slugKey = String(slugRaw || '').trim().toLowerCase();
+    const nameKey = String(nameRaw || '').trim().toLowerCase();
+    const primaryKey = slugKey || idKey;
+    if (!primaryKey) return null;
+
+    let bucket = (slugKey && keyToBucket.get(slugKey)) || (idKey && keyToBucket.get(idKey)) || (nameKey && keyToBucket.get(nameKey));
+    if (!bucket) {
+      bucket = {
+        idKey: idKey || slugKey,
+        slugKey: slugKey || idKey,
+        displayName: String(nameRaw || ''),
+        reviews: []
+      };
+      appBuckets.set(primaryKey, bucket);
+    } else {
+      if (idKey && bucket.idKey === bucket.slugKey) bucket.idKey = idKey;
+      if (slugKey && bucket.slugKey === bucket.idKey) bucket.slugKey = slugKey;
+      if (nameRaw && !bucket.displayName) bucket.displayName = String(nameRaw);
+    }
+    if (idKey) keyToBucket.set(idKey, bucket);
+    if (slugKey) keyToBucket.set(slugKey, bucket);
+    if (nameKey) keyToBucket.set(nameKey, bucket);
+    return bucket;
+  };
+
+  for (const app of targetApps) {
+    if (!app) continue;
+    registerAppBucket(app.id, app.slug, app.name);
+  }
+
+  for (const rev of uniqueReviewsById.values()) {
+    const identity = resolveCanonicalAppIdentity(rev.appId, rev.appSlug, rev.appName);
+    const bucket =
+      (identity.slugKey && keyToBucket.get(identity.slugKey)) ||
+      (identity.idKey && keyToBucket.get(identity.idKey)) ||
+      (identity.nameKey && keyToBucket.get(identity.nameKey)) ||
+      registerAppBucket(identity.idKey || rev.appId, identity.slugKey || rev.appSlug, identity.displayName || rev.appName);
+
+    if (bucket) {
+      bucket.reviews.push({
+        ...rev,
+        appId: bucket.idKey || identity.idKey || rev.appId,
+        appSlug: bucket.slugKey || identity.slugKey || rev.appSlug,
+        appName: bucket.displayName || identity.displayName || rev.appName || ''
+      });
+    }
+  }
+
+  const appCounts: Record<string, AppReviewCountsData> = {};
+  const staticReviewsMap: Record<string, AdminReviewItem[]> = {};
+  let totalReviews = 0;
+  let publishedReviews = 0;
+  let pendingReviews = 0;
+  let rejectedReviews = 0;
+  let flaggedReviews = 0;
+  let globalRatingSum = 0;
+  const ratingDistribution: Record<string, number> = { "1": 0, "2": 0, "3": 0, "4": 0, "5": 0 };
+
+  for (const bucket of appBuckets.values()) {
+    const sortedList = sortReviewsCanonical(bucket.reviews);
+    const count = sortedList.length;
+    let pubCount = 0;
+    let pendCount = 0;
+    let rejCount = 0;
+    let flagCount = 0;
+    let appRatingSum = 0;
+    const starCounts: Record<string, number> = { "1": 0, "2": 0, "3": 0, "4": 0, "5": 0 };
+
+    for (const r of sortedList) {
+      const st = r.status || 'published';
+      if (st === 'published') pubCount++;
+      else if (st === 'pending') pendCount++;
+      else if (st === 'rejected') rejCount++;
+      if (r.reported) flagCount++;
+
+      const ratingNum = Math.max(1, Math.min(5, Math.round(Number(r.rating) || 5)));
+      const star = String(ratingNum);
+      starCounts[star] = (starCounts[star] || 0) + 1;
+      ratingDistribution[star] = (ratingDistribution[star] || 0) + 1;
+      appRatingSum += ratingNum;
+    }
+
+    const avg = count > 0 ? Math.round((appRatingSum / count) * 10) / 10 : 4.5;
+
+    const appStat: AppReviewCountsData = {
+      total: count,
+      published: pubCount,
+      pending: pendCount,
+      rejected: rejCount,
+      flagged: flagCount,
+      ratingSum: appRatingSum,
+      avgRating: avg,
+      starCounts
+    };
+
+    if (bucket.idKey) appCounts[bucket.idKey] = appStat;
+    if (bucket.slugKey) appCounts[bucket.slugKey] = appStat;
+    if (count > 0) {
+      const mapKey = bucket.idKey || bucket.slugKey;
+      if (mapKey) {
+        staticReviewsMap[mapKey] = sortedList;
+      }
+    }
+
+    totalReviews += count;
+    publishedReviews += pubCount;
+    pendingReviews += pendCount;
+    rejectedReviews += rejCount;
+    flaggedReviews += flagCount;
+    globalRatingSum += appRatingSum;
+  }
+
+  const avgGlobal = totalReviews > 0 ? Math.round((globalRatingSum / totalReviews) * 10) / 10 : 4.5;
+
+  return {
+    globalStats: {
+      total: totalReviews,
+      published: publishedReviews,
+      pending: pendingReviews,
+      rejected: rejectedReviews,
+      flagged: flaggedReviews,
+      averageRating: avgGlobal,
+      ratingDistribution
+    },
+    appCounts,
+    staticReviewsMap
+  };
+}
+
+/**
+ * Offline fallback calculator from local static JSON + local overrides.
  */
 export function computeAuthoritativeAtomicCatalogStats(apps?: any[]): {
   globalStats: {
@@ -2025,156 +3123,15 @@ export function computeAuthoritativeAtomicCatalogStats(apps?: any[]): {
   if (Array.isArray(apps) && apps.length > 0) {
     setRuntimeCatalogApps(apps);
   }
-  const targetApps = (apps && apps.length > 0) ? apps : (staticData.apps || []);
-  const staticMap = getStaticReviewsSync();
-  const deletedMap = getAdminDeletedMap();
-  const customReviews = getAdminCustomReviews();
-  const overrides = getAdminOverrides();
-
-  // Step 1: Collect every unique non-deleted review across the entire platform (deduplicated by review.id)
-  const uniqueReviewsById = new Map<string, any>();
-
-  for (const cr of customReviews) {
-    if (!cr || !cr.id || deletedMap[cr.id]) continue;
-    uniqueReviewsById.set(cr.id, { ...cr, ...(overrides[cr.id] || {}) });
-  }
-
-  if (staticMap && typeof staticMap === 'object') {
-    for (const [bucketKey, arr] of Object.entries(staticMap)) {
-      if (!Array.isArray(arr)) continue;
-      for (const r of arr) {
-        if (!r || !r.id || deletedMap[r.id] || uniqueReviewsById.has(r.id)) continue;
-        uniqueReviewsById.set(r.id, {
-          ...r,
-          appId: r.appId || bucketKey,
-          ...(overrides[r.id] || {})
-        });
-      }
-    }
-  }
-
-  // Step 2: Group unique reviews by canonical app key (idKey / slugKey)
-  const appBuckets = new Map<string, { idKey: string; slugKey: string; reviews: any[] }>();
-  const keyToBucket = new Map<string, { idKey: string; slugKey: string; reviews: any[] }>();
-
-  const registerAppBucket = (idRaw?: string, slugRaw?: string, nameRaw?: string) => {
-    const idKey = String(idRaw || '').trim().toLowerCase();
-    const slugKey = String(slugRaw || '').trim().toLowerCase();
-    const nameKey = String(nameRaw || '').trim().toLowerCase();
-    const primaryKey = slugKey || idKey;
-    if (!primaryKey) return null;
-
-    let bucket = (slugKey && keyToBucket.get(slugKey)) || (idKey && keyToBucket.get(idKey)) || (nameKey && keyToBucket.get(nameKey));
-    if (!bucket) {
-      bucket = {
-        idKey: idKey || slugKey,
-        slugKey: slugKey || idKey,
-        reviews: []
-      };
-      appBuckets.set(primaryKey, bucket);
-    } else {
-      if (idKey && bucket.idKey === bucket.slugKey) bucket.idKey = idKey;
-      if (slugKey && bucket.slugKey === bucket.idKey) bucket.slugKey = slugKey;
-    }
-    if (idKey) keyToBucket.set(idKey, bucket);
-    if (slugKey) keyToBucket.set(slugKey, bucket);
-    if (nameKey) keyToBucket.set(nameKey, bucket);
-    return bucket;
-  };
-
-  // Pre-register all known catalog apps
-  for (const app of targetApps) {
-    if (!app) continue;
-    registerAppBucket(app.id, app.slug, app.name);
-  }
-
-  // Assign each unique review to exactly 1 canonical app bucket
-  for (const rev of uniqueReviewsById.values()) {
-    const identity = resolveCanonicalAppIdentity(rev.appId, rev.appSlug, rev.appName);
-    const bucket =
-      (identity.slugKey && keyToBucket.get(identity.slugKey)) ||
-      (identity.idKey && keyToBucket.get(identity.idKey)) ||
-      (identity.nameKey && keyToBucket.get(identity.nameKey)) ||
-      registerAppBucket(identity.idKey || rev.appId, identity.slugKey || rev.appSlug, identity.displayName || rev.appName);
-
-    if (bucket) {
-      bucket.reviews.push(rev);
-    }
-  }
-
-  // Step 3: Compute exact per-app and global stats
-  const appCounts: Record<string, AppReviewCountsData> = {};
-  let totalReviews = 0;
-  let publishedReviews = 0;
-  let pendingReviews = 0;
-  let rejectedReviews = 0;
-  let globalRatingSum = 0;
-  const ratingDistribution: Record<string, number> = { "1": 0, "2": 0, "3": 0, "4": 0, "5": 0 };
-
-  for (const bucket of appBuckets.values()) {
-    const reviewsList = bucket.reviews;
-    const count = reviewsList.length;
-    let pubCount = 0;
-    let pendCount = 0;
-    let rejCount = 0;
-    let appRatingSum = 0;
-    const starCounts: Record<string, number> = { "1": 0, "2": 0, "3": 0, "4": 0, "5": 0 };
-
-    for (const r of reviewsList) {
-      const st = r.status || 'published';
-      if (st === 'published') pubCount++;
-      else if (st === 'pending') pendCount++;
-      else if (st === 'rejected') rejCount++;
-
-      const ratingNum = Math.max(1, Math.min(5, Math.round(Number(r.rating) || 5)));
-      const star = String(ratingNum);
-      starCounts[star] = (starCounts[star] || 0) + 1;
-      ratingDistribution[star] = (ratingDistribution[star] || 0) + 1;
-      appRatingSum += ratingNum;
-    }
-
-    const avg = count > 0 ? Math.round((appRatingSum / count) * 10) / 10 : 4.5;
-
-    const appStat: AppReviewCountsData = {
-      total: count,
-      published: pubCount,
-      pending: pendCount,
-      rejected: rejCount,
-      flagged: 0,
-      ratingSum: appRatingSum,
-      avgRating: avg,
-      starCounts
-    } as any;
-
-    if (bucket.idKey) appCounts[bucket.idKey] = appStat;
-    if (bucket.slugKey) appCounts[bucket.slugKey] = appStat;
-
-    totalReviews += count;
-    publishedReviews += pubCount;
-    pendingReviews += pendCount;
-    rejectedReviews += rejCount;
-    globalRatingSum += appRatingSum;
-  }
-
-  const avgGlobal = totalReviews > 0 ? Math.round((globalRatingSum / totalReviews) * 10) / 10 : 4.2;
-
-  return {
-    globalStats: {
-      total: totalReviews,
-      published: publishedReviews,
-      pending: pendingReviews,
-      rejected: rejectedReviews,
-      flagged: 0,
-      averageRating: avgGlobal,
-      ratingDistribution
-    },
-    appCounts
-  };
+  const allConsolidated = getConsolidatedReviewsForApp('all');
+  const { globalStats, appCounts } = computeAtomicStatsFromReviewList(allConsolidated, apps);
+  return { globalStats, appCounts };
 }
 
 /**
- * Builds the exact `communityStaticReviews.json` and `communityCatalogStats.json` payloads
- * from the consolidated, deduplicated, override-applied, non-deleted reviews.
+ * Pulls ALL live reviews from rummydexcommunity Firestore (`pageSize=300`) and builds exact
+ * `communityStaticReviews.json` and `communityCatalogStats.json` payloads.
+ * Anti-clobber guard: sets `fetchedFromLiveFirestore = true` ONLY when live Firestore documents were retrieved.
  */
 export async function buildAuthoritativeStaticReviewsAndStats(apps?: any[]): Promise<{
   staticReviewsMap: Record<string, AdminReviewItem[]>;
@@ -2190,43 +3147,58 @@ export async function buildAuthoritativeStaticReviewsAndStats(apps?: any[]): Pro
   };
   globalStats: any;
   appCounts: Record<string, AppReviewCountsData>;
+  fetchedFromLiveFirestore: boolean;
 }> {
-  await getStaticReviewsBundle();
   if (Array.isArray(apps) && apps.length > 0) {
     setRuntimeCatalogApps(apps);
   }
-  const allConsolidated = getConsolidatedReviewsForApp('all');
-  const staticReviewsMap: Record<string, AdminReviewItem[]> = {};
 
-  for (const rev of allConsolidated) {
-    if (!rev || !rev.id) continue;
-    const identity = resolveCanonicalAppIdentity(rev.appId, rev.appSlug, rev.appName);
-    const bucketKey = identity.idKey || identity.slugKey || String(rev.appId || rev.appSlug || '').toLowerCase().trim();
-    if (!bucketKey) continue;
-    if (!staticReviewsMap[bucketKey]) {
-      staticReviewsMap[bucketKey] = [];
+  // Pull live reviews from rummydexcommunity Firestore first (authoritative Source of Truth)
+  let sourceReviews: AdminReviewItem[] = [];
+  let fetchedFromLiveFirestore = false;
+  try {
+    const liveReviews = await fetchAllFirestoreRestReviews();
+    if (Array.isArray(liveReviews) && liveReviews.length > 0) {
+      sourceReviews = liveReviews;
+      fetchedFromLiveFirestore = true;
     }
-    staticReviewsMap[bucketKey].push({
-      ...rev,
-      appId: identity.idKey || rev.appId,
-      appSlug: identity.slugKey || rev.appSlug,
-      appName: identity.displayName || rev.appName
-    });
+  } catch (err) {
+    console.warn('[communityFirebase] Full live Firestore review fetch failed, falling back to local bundle:', err);
   }
 
-  // Sort each app's reviews: pinned first, then newest
-  for (const key of Object.keys(staticReviewsMap)) {
-    staticReviewsMap[key].sort((a, b) => {
-      if (a.isPinned && !b.isPinned) return -1;
-      if (!a.isPinned && b.isPinned) return 1;
-      return new Date(b.timestamp || 0).getTime() - new Date(a.timestamp || 0).getTime();
-    });
+  if (!fetchedFromLiveFirestore) {
+    await getStaticReviewsBundle();
+    sourceReviews = getConsolidatedReviewsForApp('all');
   }
 
-  // Update in-memory static bundle cache so subsequent reads reflect compacted state
+  const { globalStats, appCounts, staticReviewsMap } = computeAtomicStatsFromReviewList(sourceReviews, apps);
+
+  // Update in-memory caches cleanly
   _cachedStaticReviews = staticReviewsMap;
+  if (fetchedFromLiveFirestore) {
+    _catalogStatsIsLive = true;
+    _lastCatalogStatsFetchedAt = Date.now();
+    // Clear stale localStorage override maps so they cannot conflict with live Firestore
+    if (typeof window !== 'undefined') {
+      try {
+        localStorage.removeItem(ADMIN_REVIEWS_OVERRIDES_KEY);
+        localStorage.removeItem(ADMIN_CUSTOM_REVIEWS_KEY);
+        localStorage.removeItem(ADMIN_DELETED_REVIEWS_KEY);
+      } catch (_) {}
+    }
+    // Warm per-app live cache from the freshly fetched authoritative data
+    LIVE_APP_REVIEWS_CACHE.clear();
+    const now = Date.now();
+    for (const [bKey, revs] of Object.entries(staticReviewsMap)) {
+      const sample = revs[0];
+      const identity = resolveCanonicalAppIdentity(sample?.appId || bKey, sample?.appSlug, sample?.appName);
+      const entry = { reviews: revs, timestamp: now };
+      LIVE_APP_REVIEWS_CACHE.set(bKey.toLowerCase(), entry);
+      if (identity.idKey) LIVE_APP_REVIEWS_CACHE.set(identity.idKey, entry);
+      if (identity.slugKey) LIVE_APP_REVIEWS_CACHE.set(identity.slugKey, entry);
+    }
+  }
 
-  const { globalStats, appCounts } = computeAuthoritativeAtomicCatalogStats(apps);
   saveLiveAtomicReviewStats({ globalStats, appCounts }, true);
 
   const catalogStatsPayload = {
@@ -2244,12 +3216,13 @@ export async function buildAuthoritativeStaticReviewsAndStats(apps?: any[]): Pro
     staticReviewsMap,
     catalogStatsPayload,
     globalStats,
-    appCounts
+    appCounts,
+    fetchedFromLiveFirestore
   };
 }
 
 /**
- * Synchronizes the authoritative consolidated reviews & atomic stats directly to the local server files
+ * Synchronizes the authoritative live reviews & atomic stats to the local server files
  * (`src/lib/communityStaticReviews.json` and `src/lib/communityCatalogStats.json`) and refreshes SEO cache.
  */
 export async function syncReviewsToLocalServer(apps?: any[]): Promise<{
@@ -2291,9 +3264,11 @@ export async function persistAuthoritativeAtomicCatalogStats(apps?: any[]): Prom
   globalStats: any;
   appCounts: Record<string, AppReviewCountsData>;
 }> {
-  const { catalogStatsPayload, staticReviewsMap, globalStats, appCounts } = await buildAuthoritativeStaticReviewsAndStats(apps);
+  // First try server-side authoritative recalculate when in browser so server disk + Firestore stay 100% synced
+  const { catalogStatsPayload, staticReviewsMap, globalStats, appCounts, fetchedFromLiveFirestore } =
+    await buildAuthoritativeStaticReviewsAndStats(apps);
 
-  if (typeof window !== 'undefined') {
+  if (typeof window !== 'undefined' && fetchedFromLiveFirestore) {
     try {
       await safeAdminFetch('/api/v1/admin/sync-local', {
         method: 'POST',
@@ -2304,6 +3279,12 @@ export async function persistAuthoritativeAtomicCatalogStats(apps?: any[]): Prom
         })
       });
     } catch (_) {}
+  }
+
+  // CRITICAL ANTI-CLOBBER GUARD: Only overwrite live Firestore community_store/catalog_stats when we genuinely read live Firestore reviews!
+  if (!fetchedFromLiveFirestore || globalStats.total <= 0) {
+    console.warn('[communityFirebase] Skipping Firestore catalog_stats overwrite because live reviews could not be fetched.');
+    return { globalStats, appCounts };
   }
 
   try {
@@ -2317,8 +3298,8 @@ export async function persistAuthoritativeAtomicCatalogStats(apps?: any[]): Prom
             published: { integerValue: String(data.published || 0) },
             pending: { integerValue: String(data.pending || 0) },
             rejected: { integerValue: String(data.rejected || 0) },
-            flagged: { integerValue: '0' },
-            avgRating: { doubleValue: Number((data.avgRating || 4.2).toFixed(1)) },
+            flagged: { integerValue: String(data.flagged || 0) },
+            avgRating: { doubleValue: Number((data.avgRating || 4.5).toFixed(1)) },
             ratingSum: { integerValue: String((data as any).ratingSum || 0) },
             starCounts: {
               mapValue: {
@@ -2347,19 +3328,26 @@ export async function persistAuthoritativeAtomicCatalogStats(apps?: any[]): Prom
       publishedReviews: { integerValue: String(globalStats.published) },
       pendingReviews: { integerValue: String(globalStats.pending) },
       rejectedReviews: { integerValue: String(globalStats.rejected) },
-      flaggedReviews: { integerValue: '0' },
-      averageRating: { doubleValue: Number((globalStats.averageRating || 4.2).toFixed(1)) },
+      flaggedReviews: { integerValue: String(globalStats.flagged || 0) },
+      averageRating: { doubleValue: Number((globalStats.averageRating || 4.5).toFixed(1)) },
       updated_at: { stringValue: new Date().toISOString() },
       ratingDistribution: { mapValue: { fields: distFields } },
       appCounts: { mapValue: { fields: appCountsFields } }
     };
 
-    const url = `https://firestore.googleapis.com/v1/projects/${cfg.projectId}/databases/(default)/documents/community_store/catalog_stats?key=${cfg.apiKey}`;
-    await fetch(url, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ fields })
-    });
+    const url = `https://firestore.googleapis.com/v1/projects/${cfg.projectId}/databases/(default)/documents/community_store/catalog_stats?key=${encodeURIComponent(cfg.apiKey)}`;
+    const patchRes = await firestoreFetchWithRetry(
+      url,
+      {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ fields })
+      },
+      { retries: 2, timeoutMs: 15000 }
+    );
+    if (!patchRes.ok) {
+      console.warn('[communityFirebase] Firestore catalog_stats PATCH returned HTTP', patchRes.status);
+    }
   } catch (err) {
     console.warn('[communityFirebase] Error syncing authoritative atomic matrix to Firestore:', err);
   }
@@ -2370,7 +3358,6 @@ export async function persistAuthoritativeAtomicCatalogStats(apps?: any[]): Prom
 export async function createAdminReviewItem(
   reviewData: Partial<AdminReviewItem>
 ): Promise<AdminReviewItem> {
-  await getStaticReviewsBundle();
   const identity = resolveCanonicalAppIdentity(reviewData.appId, reviewData.appSlug, reviewData.appName);
   const reviewId = reviewData.id || `rev_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
   const finalReview: AdminReviewItem = {
@@ -2391,12 +3378,42 @@ export async function createAdminReviewItem(
     adminReply: reviewData.adminReply || null
   };
 
-  // 1. Save to client storage & recompute exact atomic stats immediately for 0ms UI parity
-  saveAdminCustomReview(finalReview);
-  invalidateReviewCache();
-  recomputeAndBroadcastAtomicStats(finalReview.appId, finalReview.appSlug);
+  // 1. Update live per-app cache & apply exact atomic delta (NEVER clobber global totals from static JSON!)
+  updateLiveAppCacheInPlace(
+    list => [finalReview, ...list.filter(r => r.id !== finalReview.id)],
+    finalReview.appId,
+    finalReview.appSlug
+  );
+  MEMORY_CACHE.delete(finalReview.appId);
+  if (finalReview.appSlug) MEMORY_CACHE.delete(finalReview.appSlug);
+  applyAtomicDeltaOnReviewAdded(finalReview);
 
-  // 2. Sync to backend server (persists to communityStaticReviews.json & communityCatalogStats.json)
+  // 2. Reliable awaited write to live rummydexcommunity/reviews in Firestore
+  try {
+    const cfg = getResolvedCommunityFirebaseConfig();
+    const fields = convertToFirestoreFields({
+      ...finalReview,
+      created_at: finalReview.timestamp,
+      updated_at: new Date().toISOString()
+    });
+    const url = `https://firestore.googleapis.com/v1/projects/${cfg.projectId}/databases/(default)/documents/reviews?documentId=${encodeURIComponent(reviewId)}&key=${encodeURIComponent(cfg.apiKey)}`;
+    const res = await firestoreFetchWithRetry(
+      url,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ fields })
+      },
+      { retries: 2, timeoutMs: 10000 }
+    );
+    if (!res.ok) {
+      console.warn('[communityFirebase] createAdminReviewItem Firestore POST returned HTTP', res.status);
+    }
+  } catch (err) {
+    console.warn('[communityFirebase] createAdminReviewItem Firestore write failed:', err);
+  }
+
+  // 3. Keep Express server cache synced
   if (typeof window !== 'undefined') {
     try {
       await safeAdminFetch('/api/v1/admin/community/reviews', {
@@ -2407,22 +3424,6 @@ export async function createAdminReviewItem(
     } catch (_) {}
   }
 
-  // 3. Single background write to Firestore reviews document (no duplicate server write)
-  try {
-    const cfg = getResolvedCommunityFirebaseConfig();
-    const fields = convertToFirestoreFields({
-      ...finalReview,
-      created_at: finalReview.timestamp,
-      updated_at: new Date().toISOString()
-    });
-    const url = `https://firestore.googleapis.com/v1/projects/${cfg.projectId}/databases/(default)/documents/reviews?documentId=${encodeURIComponent(reviewId)}&key=${cfg.apiKey}`;
-    fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ fields })
-    }).catch(() => {});
-  } catch (_) {}
-
   return finalReview;
 }
 
@@ -2430,7 +3431,6 @@ export async function createAdminReviewItemsBatch(
   reviewsData: Array<Partial<AdminReviewItem>>
 ): Promise<AdminReviewItem[]> {
   if (!Array.isArray(reviewsData) || reviewsData.length === 0) return [];
-  await getStaticReviewsBundle();
 
   const finalReviews: AdminReviewItem[] = reviewsData.map((reviewData, idx) => {
     const identity = resolveCanonicalAppIdentity(reviewData.appId, reviewData.appSlug, reviewData.appName);
@@ -2454,14 +3454,51 @@ export async function createAdminReviewItemsBatch(
     };
   });
 
-  // 1. Save all to client storage in a single pass & recompute atomic stats once
+  // 1. Update live cache & apply exact atomic deltas for each review (debounced single Firestore catalog_stats write)
   for (const rev of finalReviews) {
-    saveAdminCustomReview(rev);
+    updateLiveAppCacheInPlace(
+      list => [rev, ...list.filter(r => r.id !== rev.id)],
+      rev.appId,
+      rev.appSlug
+    );
+    MEMORY_CACHE.delete(rev.appId);
+    if (rev.appSlug) MEMORY_CACHE.delete(rev.appSlug);
+    applyAtomicDeltaOnReviewAdded(rev);
   }
-  invalidateReviewCache();
-  recomputeAndBroadcastAtomicStats(finalReviews[0]?.appId, finalReviews[0]?.appSlug);
 
-  // 2. Single batch POST to backend server (/api/v1/admin/community/reviews/batch-create)
+  // 2. Reliable concurrent chunked writes to live rummydexcommunity/reviews in Firestore (concurrency 6)
+  try {
+    const cfg = getResolvedCommunityFirebaseConfig();
+    if (cfg && cfg.projectId && cfg.apiKey) {
+      const CHUNK = 6;
+      for (let i = 0; i < finalReviews.length; i += CHUNK) {
+        const slice = finalReviews.slice(i, i + CHUNK);
+        await Promise.allSettled(
+          slice.map(async rev => {
+            const fields = convertToFirestoreFields({
+              ...rev,
+              created_at: rev.timestamp,
+              updated_at: new Date().toISOString()
+            });
+            const url = `https://firestore.googleapis.com/v1/projects/${cfg.projectId}/databases/(default)/documents/reviews?documentId=${encodeURIComponent(rev.id)}&key=${encodeURIComponent(cfg.apiKey)}`;
+            await firestoreFetchWithRetry(
+              url,
+              {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ fields })
+              },
+              { retries: 2, timeoutMs: 10000 }
+            );
+          })
+        );
+      }
+    }
+  } catch (err) {
+    console.warn('[communityFirebase] createAdminReviewItemsBatch Firestore notice:', err);
+  }
+
+  // 3. Single batch POST to Express backend server to keep server RAM cache synced
   if (typeof window !== 'undefined') {
     try {
       await safeAdminFetch('/api/v1/admin/community/reviews/batch-create', {
@@ -2472,30 +3509,6 @@ export async function createAdminReviewItemsBatch(
     } catch (_) {}
   }
 
-  // 3. Background sync to Firestore without blocking UI
-  try {
-    const cfg = getResolvedCommunityFirebaseConfig();
-    if (cfg && cfg.projectId && cfg.apiKey) {
-      (async () => {
-        for (const rev of finalReviews) {
-          try {
-            const fields = convertToFirestoreFields({
-              ...rev,
-              created_at: rev.timestamp,
-              updated_at: new Date().toISOString()
-            });
-            const url = `https://firestore.googleapis.com/v1/projects/${cfg.projectId}/databases/(default)/documents/reviews?documentId=${encodeURIComponent(rev.id)}&key=${cfg.apiKey}`;
-            await fetch(url, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ fields })
-            });
-          } catch (_) {}
-        }
-      })();
-    }
-  } catch (_) {}
-
   return finalReviews;
 }
 
@@ -2503,10 +3516,49 @@ export async function updateAdminReviewItem(
   reviewId: string,
   updates: Partial<AdminReviewItem>
 ): Promise<AdminReviewItem> {
-  await getStaticReviewsBundle();
-  saveAdminOverride(reviewId, updates);
-  invalidateReviewCache();
-  recomputeAndBroadcastAtomicStats(updates.appId, updates.appSlug);
+  const existing = findReviewInLiveCaches(reviewId);
+  const oldStatus = existing?.status || 'published';
+  const oldRating = Number(existing?.rating) || 5;
+  const targetAppId = updates.appId || existing?.appId;
+  const targetAppSlug = updates.appSlug || existing?.appSlug;
+
+  // 1. Update live cache in place
+  updateLiveAppCacheInPlace(
+    list => list.map(r => (r.id === reviewId ? { ...r, ...updates } : r)),
+    targetAppId,
+    targetAppSlug
+  );
+  if (targetAppId) MEMORY_CACHE.delete(targetAppId);
+  if (targetAppSlug) MEMORY_CACHE.delete(targetAppSlug);
+
+  // 2. Apply exact atomic deltas if status or rating changed
+  if (updates.status && updates.status !== oldStatus) {
+    applyAtomicDeltaOnStatusChange({ appId: targetAppId, appSlug: targetAppSlug }, oldStatus, updates.status);
+  }
+  if (updates.rating !== undefined && Math.round(Number(updates.rating)) !== Math.round(oldRating)) {
+    applyAtomicDeltaOnRatingChange({ appId: targetAppId, appSlug: targetAppSlug }, oldRating, Number(updates.rating));
+  }
+
+  // 3. Reliable Firestore PATCH
+  try {
+    const cfg = getResolvedCommunityFirebaseConfig();
+    const fields = convertToFirestoreFields({ ...updates, updated_at: new Date().toISOString() });
+    const allKeys = Array.from(new Set([...Object.keys(updates), 'updated_at']));
+    const updateMask = allKeys.map(k => `updateMask.fieldPaths=${encodeURIComponent(k)}`).join('&');
+    const url = `https://firestore.googleapis.com/v1/projects/${cfg.projectId}/databases/(default)/documents/reviews/${encodeURIComponent(reviewId)}?${updateMask}&key=${encodeURIComponent(cfg.apiKey)}`;
+
+    await firestoreFetchWithRetry(
+      url,
+      {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ fields })
+      },
+      { retries: 2, timeoutMs: 10000 }
+    );
+  } catch (err) {
+    console.warn('[communityFirebase] updateAdminReviewItem Firestore notice:', err);
+  }
 
   if (typeof window !== 'undefined') {
     try {
@@ -2518,21 +3570,7 @@ export async function updateAdminReviewItem(
     } catch (_) {}
   }
 
-  try {
-    const cfg = getResolvedCommunityFirebaseConfig();
-    const fields = convertToFirestoreFields({ ...updates, updated_at: new Date().toISOString() });
-    const allKeys = Array.from(new Set([...Object.keys(updates), 'updated_at']));
-    const updateMask = allKeys.map(k => `updateMask.fieldPaths=${encodeURIComponent(k)}`).join('&');
-    const url = `https://firestore.googleapis.com/v1/projects/${cfg.projectId}/databases/(default)/documents/reviews/${encodeURIComponent(reviewId)}?${updateMask}&key=${cfg.apiKey}`;
-
-    fetch(url, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ fields })
-    }).catch(() => {});
-  } catch (_) {}
-
-  return { id: reviewId, ...updates } as AdminReviewItem;
+  return { ...(existing || {}), id: reviewId, ...updates } as AdminReviewItem;
 }
 
 export async function setAdminReviewStatus(
@@ -2540,20 +3578,41 @@ export async function setAdminReviewStatus(
   status: 'published' | 'pending' | 'rejected',
   reviewMeta?: { appId?: string; appSlug?: string; rating?: number; status?: string }
 ): Promise<boolean> {
-  await getStaticReviewsBundle();
-  let oldStatus = reviewMeta?.status || 'published';
-  let targetMeta = reviewMeta;
-  if (!targetMeta?.appId) {
-    const found = getConsolidatedReviewsForApp('all').find(r => r.id === reviewId);
-    if (found) {
-      oldStatus = found.status || 'published';
-      targetMeta = { appId: found.appId, appSlug: found.appSlug, rating: found.rating, status: oldStatus };
-    }
-  }
+  const existing = findReviewInLiveCaches(reviewId);
+  const oldStatus = reviewMeta?.status || existing?.status || 'published';
+  const targetMeta = {
+    appId: reviewMeta?.appId || existing?.appId,
+    appSlug: reviewMeta?.appSlug || existing?.appSlug,
+    rating: reviewMeta?.rating ?? existing?.rating,
+    status: oldStatus
+  };
 
-  saveAdminOverride(reviewId, { status });
-  invalidateReviewCache();
-  recomputeAndBroadcastAtomicStats(targetMeta?.appId, targetMeta?.appSlug);
+  updateLiveAppCacheInPlace(
+    list => list.map(r => (r.id === reviewId ? { ...r, status } : r)),
+    targetMeta.appId,
+    targetMeta.appSlug
+  );
+  if (targetMeta.appId) MEMORY_CACHE.delete(targetMeta.appId);
+  if (targetMeta.appSlug) MEMORY_CACHE.delete(targetMeta.appSlug);
+
+  applyAtomicDeltaOnStatusChange(targetMeta, oldStatus, status);
+
+  try {
+    const cfg = getResolvedCommunityFirebaseConfig();
+    const url = `https://firestore.googleapis.com/v1/projects/${cfg.projectId}/databases/(default)/documents/reviews/${encodeURIComponent(reviewId)}?updateMask.fieldPaths=status&updateMask.fieldPaths=updated_at&key=${encodeURIComponent(cfg.apiKey)}`;
+    const fields = convertToFirestoreFields({ status, updated_at: new Date().toISOString() });
+    await firestoreFetchWithRetry(
+      url,
+      {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ fields })
+      },
+      { retries: 2, timeoutMs: 10000 }
+    );
+  } catch (err) {
+    console.warn('[communityFirebase] setAdminReviewStatus Firestore notice:', err);
+  }
 
   if (typeof window !== 'undefined') {
     try {
@@ -2563,24 +3622,13 @@ export async function setAdminReviewStatus(
         body: JSON.stringify({
           status,
           oldStatus,
-          appId: targetMeta?.appId,
-          appSlug: targetMeta?.appSlug,
-          rating: targetMeta?.rating
+          appId: targetMeta.appId,
+          appSlug: targetMeta.appSlug,
+          rating: targetMeta.rating
         })
       });
     } catch (_) {}
   }
-
-  try {
-    const cfg = getResolvedCommunityFirebaseConfig();
-    const url = `https://firestore.googleapis.com/v1/projects/${cfg.projectId}/databases/(default)/documents/reviews/${encodeURIComponent(reviewId)}?updateMask.fieldPaths=status&updateMask.fieldPaths=updated_at&key=${cfg.apiKey}`;
-    const fields = convertToFirestoreFields({ status, updated_at: new Date().toISOString() });
-    fetch(url, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ fields })
-    }).catch(() => {});
-  } catch (_) {}
 
   return true;
 }
@@ -2589,30 +3637,41 @@ export async function toggleAdminReviewPin(
   reviewId: string,
   isPinned: boolean
 ): Promise<boolean> {
-  await getStaticReviewsBundle();
-  saveAdminOverride(reviewId, { isPinned });
-  invalidateReviewCache();
+  const existing = findReviewInLiveCaches(reviewId);
+  updateLiveAppCacheInPlace(
+    list => list.map(r => (r.id === reviewId ? { ...r, isPinned } : r)),
+    existing?.appId,
+    existing?.appSlug
+  );
+  if (existing?.appId) MEMORY_CACHE.delete(existing.appId);
+  if (existing?.appSlug) MEMORY_CACHE.delete(existing.appSlug);
+
+  try {
+    const cfg = getResolvedCommunityFirebaseConfig();
+    const url = `https://firestore.googleapis.com/v1/projects/${cfg.projectId}/databases/(default)/documents/reviews/${encodeURIComponent(reviewId)}?updateMask.fieldPaths=isPinned&updateMask.fieldPaths=updated_at&key=${encodeURIComponent(cfg.apiKey)}`;
+    const fields = convertToFirestoreFields({ isPinned, updated_at: new Date().toISOString() });
+    await firestoreFetchWithRetry(
+      url,
+      {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ fields })
+      },
+      { retries: 2, timeoutMs: 10000 }
+    );
+  } catch (err) {
+    console.warn('[communityFirebase] toggleAdminReviewPin Firestore notice:', err);
+  }
 
   if (typeof window !== 'undefined') {
     try {
       await safeAdminFetch(`/api/v1/admin/community/reviews/${encodeURIComponent(reviewId)}/pin`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ isPinned })
+        body: JSON.stringify({ isPinned, appId: existing?.appId, appSlug: existing?.appSlug })
       });
     } catch (_) {}
   }
-
-  try {
-    const cfg = getResolvedCommunityFirebaseConfig();
-    const url = `https://firestore.googleapis.com/v1/projects/${cfg.projectId}/databases/(default)/documents/reviews/${encodeURIComponent(reviewId)}?updateMask.fieldPaths=isPinned&updateMask.fieldPaths=updated_at&key=${cfg.apiKey}`;
-    const fields = convertToFirestoreFields({ isPinned, updated_at: new Date().toISOString() });
-    fetch(url, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ fields })
-    }).catch(() => {});
-  } catch (_) {}
 
   return true;
 }
@@ -2621,37 +3680,43 @@ export async function deleteAdminReviewItem(
   reviewId: string,
   reviewMeta?: { appId?: string; appSlug?: string; rating?: number; status?: string }
 ): Promise<boolean> {
-  await getStaticReviewsBundle();
-  let targetMeta = reviewMeta;
-  if (!targetMeta?.appId) {
-    const found = getConsolidatedReviewsForApp('all').find(r => r.id === reviewId);
-    if (found) {
-      targetMeta = { appId: found.appId, appSlug: found.appSlug, rating: found.rating, status: found.status };
-    }
+  const existing = findReviewInLiveCaches(reviewId);
+  const targetMeta = {
+    id: reviewId,
+    appId: reviewMeta?.appId || existing?.appId,
+    appSlug: reviewMeta?.appSlug || existing?.appSlug,
+    rating: reviewMeta?.rating ?? existing?.rating ?? 5,
+    status: reviewMeta?.status || existing?.status || 'published'
+  };
+
+  const identity = resolveCanonicalAppIdentity(targetMeta.appId, targetMeta.appSlug);
+
+  updateLiveAppCacheInPlace(
+    list => list.filter(r => r.id !== reviewId),
+    identity.idKey,
+    identity.slugKey
+  );
+  if (identity.idKey) MEMORY_CACHE.delete(identity.idKey);
+  if (identity.slugKey) MEMORY_CACHE.delete(identity.slugKey);
+
+  applyAtomicDeltaOnReviewDeleted(targetMeta);
+
+  // Reliable Firestore DELETE
+  try {
+    const cfg = getResolvedCommunityFirebaseConfig();
+    const url = `https://firestore.googleapis.com/v1/projects/${cfg.projectId}/databases/(default)/documents/reviews/${encodeURIComponent(reviewId)}?key=${encodeURIComponent(cfg.apiKey)}`;
+    await firestoreFetchWithRetry(url, { method: 'DELETE' }, { retries: 2, timeoutMs: 10000 });
+  } catch (err) {
+    console.warn('[communityFirebase] deleteAdminReviewItem Firestore notice:', err);
   }
 
-  markAdminDeleted(reviewId);
-  invalidateReviewCache();
-
-  const identity = resolveCanonicalAppIdentity(targetMeta?.appId, targetMeta?.appSlug);
-  recomputeAndBroadcastAtomicStats(identity.idKey, identity.slugKey);
-
   if (typeof window !== 'undefined') {
-    window.dispatchEvent(new CustomEvent('community-review-deleted', {
-      detail: {
-        appId: identity.idKey,
-        appSlug: identity.slugKey,
-        reviewId,
-        id: reviewId
-      }
-    }));
-
     try {
       const qParams = new URLSearchParams();
       if (identity.idKey) qParams.set('appId', identity.idKey);
       if (identity.slugKey) qParams.set('appSlug', identity.slugKey);
-      if (targetMeta?.rating) qParams.set('rating', String(targetMeta.rating));
-      if (targetMeta?.status) qParams.set('status', targetMeta.status);
+      if (targetMeta.rating) qParams.set('rating', String(targetMeta.rating));
+      if (targetMeta.status) qParams.set('status', targetMeta.status);
       const queryString = qParams.toString() ? `?${qParams.toString()}` : '';
 
       await safeAdminFetch(`/api/v1/admin/community/reviews/${encodeURIComponent(reviewId)}${queryString}`, {
@@ -2659,12 +3724,6 @@ export async function deleteAdminReviewItem(
       });
     } catch (_) {}
   }
-
-  try {
-    const cfg = getResolvedCommunityFirebaseConfig();
-    const url = `https://firestore.googleapis.com/v1/projects/${cfg.projectId}/databases/(default)/documents/reviews/${encodeURIComponent(reviewId)}?key=${cfg.apiKey}`;
-    fetch(url, { method: 'DELETE' }).catch(() => {});
-  } catch (_) {}
 
   return true;
 }
@@ -2674,20 +3733,100 @@ export async function performBulkReviewsAction(
   reviewIds: string[],
   reviewsList?: any[]
 ): Promise<{ success: boolean; count: number }> {
-  await getStaticReviewsBundle();
-  for (const id of reviewIds) {
-    if (action === 'delete') {
-      markAdminDeleted(id);
-    } else if (action === 'pin' || action === 'unpin') {
-      saveAdminOverride(id, { isPinned: action === 'pin' });
-    } else if (['publish', 'pending', 'reject'].includes(action)) {
-      const st = action === 'publish' ? 'published' : (action === 'pending' ? 'pending' : 'rejected');
-      saveAdminOverride(id, { status: st });
+  if (!Array.isArray(reviewIds) || reviewIds.length === 0) {
+    return { success: true, count: 0 };
+  }
+
+  const metaById = new Map<string, any>();
+  if (Array.isArray(reviewsList)) {
+    for (const r of reviewsList) {
+      if (r && r.id) metaById.set(r.id, r);
     }
   }
-  invalidateReviewCache();
-  recomputeAndBroadcastAtomicStats();
+  for (const id of reviewIds) {
+    if (!metaById.has(id)) {
+      const found = findReviewInLiveCaches(id);
+      if (found) metaById.set(id, found);
+    }
+  }
 
+  const idSet = new Set(reviewIds);
+
+  // 1. Update live cache & apply exact atomic deltas (zero static-JSON clobber!)
+  if (action === 'delete') {
+    updateLiveAppCacheInPlace(list => list.filter(r => !idSet.has(r.id)));
+    for (const id of reviewIds) {
+      const meta = metaById.get(id);
+      if (meta) {
+        applyAtomicDeltaOnReviewDeleted({
+          id,
+          appId: meta.appId,
+          appSlug: meta.appSlug,
+          rating: meta.rating,
+          status: meta.status
+        });
+      }
+    }
+  } else if (action === 'pin' || action === 'unpin') {
+    const isPinned = action === 'pin';
+    updateLiveAppCacheInPlace(list => list.map(r => (idSet.has(r.id) ? { ...r, isPinned } : r)));
+  } else if (['publish', 'pending', 'reject'].includes(action)) {
+    const nextStatus = action === 'publish' ? 'published' : (action === 'pending' ? 'pending' : 'rejected');
+    updateLiveAppCacheInPlace(list => list.map(r => (idSet.has(r.id) ? { ...r, status: nextStatus } : r)));
+    for (const id of reviewIds) {
+      const meta = metaById.get(id);
+      if (meta) {
+        applyAtomicDeltaOnStatusChange(
+          { appId: meta.appId, appSlug: meta.appSlug },
+          meta.status || 'published',
+          nextStatus
+        );
+      }
+    }
+  }
+
+  MEMORY_CACHE.clear();
+
+  // 2. Sync bulk action directly to live rummydexcommunity/reviews in Firestore (chunked concurrency 6)
+  try {
+    const cfg = getResolvedCommunityFirebaseConfig();
+    if (cfg && cfg.projectId && cfg.apiKey) {
+      const CHUNK = 6;
+      for (let i = 0; i < reviewIds.length; i += CHUNK) {
+        const slice = reviewIds.slice(i, i + CHUNK);
+        await Promise.allSettled(
+          slice.map(async id => {
+            if (action === 'delete') {
+              const url = `https://firestore.googleapis.com/v1/projects/${cfg.projectId}/databases/(default)/documents/reviews/${encodeURIComponent(id)}?key=${encodeURIComponent(cfg.apiKey)}`;
+              await firestoreFetchWithRetry(url, { method: 'DELETE' }, { retries: 2, timeoutMs: 10000 });
+            } else if (action === 'pin' || action === 'unpin') {
+              const isPinned = action === 'pin';
+              const url = `https://firestore.googleapis.com/v1/projects/${cfg.projectId}/databases/(default)/documents/reviews/${encodeURIComponent(id)}?updateMask.fieldPaths=isPinned&updateMask.fieldPaths=updated_at&key=${encodeURIComponent(cfg.apiKey)}`;
+              const fields = convertToFirestoreFields({ isPinned, updated_at: new Date().toISOString() });
+              await firestoreFetchWithRetry(
+                url,
+                { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ fields }) },
+                { retries: 2, timeoutMs: 10000 }
+              );
+            } else if (['publish', 'pending', 'reject'].includes(action)) {
+              const nextStatus = action === 'publish' ? 'published' : (action === 'pending' ? 'pending' : 'rejected');
+              const url = `https://firestore.googleapis.com/v1/projects/${cfg.projectId}/databases/(default)/documents/reviews/${encodeURIComponent(id)}?updateMask.fieldPaths=status&updateMask.fieldPaths=updated_at&key=${encodeURIComponent(cfg.apiKey)}`;
+              const fields = convertToFirestoreFields({ status: nextStatus, updated_at: new Date().toISOString() });
+              await firestoreFetchWithRetry(
+                url,
+                { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ fields }) },
+                { retries: 2, timeoutMs: 10000 }
+              );
+            }
+          })
+        );
+      }
+    }
+  } catch (err) {
+    console.warn('[communityFirebase] performBulkReviewsAction Firestore notice:', err);
+  }
+
+  // 3. Keep Express server cache synced
   if (typeof window !== 'undefined') {
     try {
       await safeAdminFetch('/api/v1/admin/community/reviews/bulk', {
@@ -2706,36 +3845,47 @@ export async function submitAdminReplyToReview(
   replyText: string,
   author = 'RummyDex Official Support'
 ): Promise<boolean> {
-  await getStaticReviewsBundle();
   const replyObj = {
     text: replyText.trim(),
     author: author.trim(),
     timestamp: new Date().toISOString()
   };
 
-  saveAdminOverride(reviewId, { adminReply: replyObj });
-  invalidateReviewCache();
+  const existing = findReviewInLiveCaches(reviewId);
+  updateLiveAppCacheInPlace(
+    list => list.map(r => (r.id === reviewId ? { ...r, adminReply: replyObj } : r)),
+    existing?.appId,
+    existing?.appSlug
+  );
+  if (existing?.appId) MEMORY_CACHE.delete(existing.appId);
+  if (existing?.appSlug) MEMORY_CACHE.delete(existing.appSlug);
+
+  try {
+    const cfg = getResolvedCommunityFirebaseConfig();
+    const url = `https://firestore.googleapis.com/v1/projects/${cfg.projectId}/databases/(default)/documents/reviews/${encodeURIComponent(reviewId)}?updateMask.fieldPaths=adminReply&updateMask.fieldPaths=updated_at&key=${encodeURIComponent(cfg.apiKey)}`;
+    const fields = convertToFirestoreFields({ adminReply: replyObj, updated_at: new Date().toISOString() });
+    await firestoreFetchWithRetry(
+      url,
+      {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ fields })
+      },
+      { retries: 2, timeoutMs: 10000 }
+    );
+  } catch (err) {
+    console.warn('[communityFirebase] submitAdminReplyToReview Firestore notice:', err);
+  }
 
   if (typeof window !== 'undefined') {
     try {
       await safeAdminFetch(`/api/v1/admin/community/reviews/${encodeURIComponent(reviewId)}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ adminReply: replyObj })
+        body: JSON.stringify({ adminReply: replyObj, appId: existing?.appId, appSlug: existing?.appSlug })
       });
     } catch (_) {}
   }
-
-  try {
-    const cfg = getResolvedCommunityFirebaseConfig();
-    const url = `https://firestore.googleapis.com/v1/projects/${cfg.projectId}/databases/(default)/documents/reviews/${encodeURIComponent(reviewId)}?updateMask.fieldPaths=adminReply&updateMask.fieldPaths=updated_at&key=${cfg.apiKey}`;
-    const fields = convertToFirestoreFields({ adminReply: replyObj, updated_at: new Date().toISOString() });
-    fetch(url, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ fields })
-    }).catch(() => {});
-  } catch (_) {}
 
   return true;
 }

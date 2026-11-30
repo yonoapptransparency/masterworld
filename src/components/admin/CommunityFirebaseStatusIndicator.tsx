@@ -29,22 +29,31 @@ export const CommunityFirebaseStatusIndicator: React.FC = () => {
     try {
       let data: any = null;
 
-      // 1. Direct live probe to rummydexcommunity REST API (authoritative 100% check)
+      // 1. Direct live 1-read probe to rummydexcommunity community_store/catalog_stats
       const cfg = getResolvedCommunityFirebaseConfig();
       if (cfg && cfg.apiKey && cfg.projectId) {
         try {
-          const probeUrl = `https://firestore.googleapis.com/v1/projects/${cfg.projectId}/databases/(default)/documents/reviews?pageSize=1&key=${encodeURIComponent(cfg.apiKey)}`;
+          const probeUrl = `https://firestore.googleapis.com/v1/projects/${cfg.projectId}/databases/(default)/documents/community_store/catalog_stats?key=${encodeURIComponent(cfg.apiKey)}`;
           const probeStart = performance.now();
-          const res = await fetch(probeUrl);
+          const controller = new AbortController();
+          const timer = setTimeout(() => controller.abort(), 7000);
+          const res = await fetch(probeUrl, { signal: controller.signal }).finally(() => clearTimeout(timer));
           const probeLat = Math.round(performance.now() - probeStart);
 
           if (res.ok) {
+            let liveTotalReviews: number | undefined = undefined;
+            try {
+              const doc = await res.json();
+              const rawTotal = doc?.fields?.totalReviews?.integerValue;
+              if (rawTotal !== undefined) liveTotalReviews = Number(rawTotal);
+            } catch (_) {}
             setResult({
               status: 'live',
               readLatencyMs: probeLat,
+              totalReviews: liveTotalReviews,
               projectId: cfg.projectId,
               databaseId: '(default)',
-              mode: 'Live REST (Direct 200 OK)',
+              mode: '1-Read Atomic REST (Live 200 OK)',
               checkedAt: new Date().toLocaleTimeString()
             });
             setIsRefreshing(false);
@@ -205,9 +214,16 @@ export const CommunityFirebaseStatusIndicator: React.FC = () => {
                 <span className="font-mono font-bold text-slate-800 dark:text-slate-200">{result.readLatencyMs ? `${result.readLatencyMs}ms` : 'N/A'}</span>
               </div>
 
+              {typeof result.totalReviews === 'number' && result.totalReviews > 0 && (
+                <div className="flex items-center justify-between p-3 bg-slate-50 dark:bg-slate-800/50 rounded-xl">
+                  <span className="text-slate-500 font-semibold">Live Total Reviews:</span>
+                  <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400">{result.totalReviews.toLocaleString()}</span>
+                </div>
+              )}
+
               <div className="flex items-center justify-between p-3 bg-slate-50 dark:bg-slate-800/50 rounded-xl">
                 <span className="text-slate-500 font-semibold">Query Mode:</span>
-                <span className="font-medium text-slate-800 dark:text-slate-200">{result.mode || 'Direct REST Probe'}</span>
+                <span className="font-medium text-slate-800 dark:text-slate-200">{result.mode || '1-Read Atomic REST'}</span>
               </div>
 
               {result.checkedAt && (

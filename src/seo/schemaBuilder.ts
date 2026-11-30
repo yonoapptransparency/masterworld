@@ -8,6 +8,9 @@ export interface BuildSchemaParams {
   description: string;
   url: string;
   logoUrl: string;
+  primaryImageUrl?: string;
+  primaryImageWidth?: number;
+  primaryImageHeight?: number;
   siteTitle: string;
   app?: any;
   newsItem?: any;
@@ -332,6 +335,19 @@ export async function buildJsonLdSchema(params: BuildSchemaParams): Promise<stri
       "headline": exactTitle,
       "description": desc,
       "inLanguage": "en",
+      "primaryImageOfPage": {
+        "@type": "ImageObject",
+        "@id": `${canonicalPageUrl}#primaryimage`,
+        "url": newsImg,
+        "contentUrl": newsImg,
+        "width": 1200,
+        "height": 630,
+        "caption": exactTitle
+      },
+      "image": {
+        "@id": `${canonicalPageUrl}#primaryimage`
+      },
+      "thumbnailUrl": newsImg,
       "mainEntity": {
         "@id": `${canonicalPageUrl}#article`
       }
@@ -373,13 +389,19 @@ export async function buildJsonLdSchema(params: BuildSchemaParams): Promise<stri
     const vTitle = getField(v, 'title') || params.title;
     const vDesc = getField(v, 'seo_description') || getField(v, 'meta_description') || getField(v, 'description') || vTitle;
 
+    const rawCustomVideoThumb = (getField(v, 'og_image_url') || getField(v, 'thumbnail_url')).trim();
+    const resolvedVideoThumb = rawCustomVideoThumb
+      ? (optimizeImageUrl(rawCustomVideoThumb, 1200) || rawCustomVideoThumb)
+      : (ytThumb || params.primaryImageUrl || params.logoUrl || `${hostOrigin}/logo.png`);
+    const videoThumbIsSquare = !rawCustomVideoThumb && !ytThumb;
+
     schemas.push({
       "@context": "https://schema.org",
       "@type": "VideoObject",
       "@id": `${canonicalVideoUrl}#video`,
       "name": vTitle,
       "description": vDesc,
-      "thumbnailUrl": ytThumb ? [ytThumb] : [params.logoUrl || `${hostOrigin}/logo.png`],
+      "thumbnailUrl": [resolvedVideoThumb],
       "uploadDate": uploadDate,
       ...(youtubeUrl ? { "contentUrl": youtubeUrl } : {}),
       ...(ytId ? { "embedUrl": `https://www.youtube.com/embed/${ytId}` } : {}),
@@ -404,6 +426,19 @@ export async function buildJsonLdSchema(params: BuildSchemaParams): Promise<stri
       "headline": vTitle,
       "description": params.description || vDesc,
       "inLanguage": "en",
+      "primaryImageOfPage": {
+        "@type": "ImageObject",
+        "@id": `${canonicalVideoUrl}#primaryimage`,
+        "url": resolvedVideoThumb,
+        "contentUrl": resolvedVideoThumb,
+        "width": videoThumbIsSquare ? 512 : 1200,
+        "height": videoThumbIsSquare ? 512 : 630,
+        "caption": vTitle
+      },
+      "image": {
+        "@id": `${canonicalVideoUrl}#primaryimage`
+      },
+      "thumbnailUrl": resolvedVideoThumb,
       "mainEntity": {
         "@id": `${canonicalVideoUrl}#video`
       }
@@ -434,12 +469,31 @@ export async function buildJsonLdSchema(params: BuildSchemaParams): Promise<stri
       ]
     });
   } else if (params.pageType === 'collection') {
+    const colImgUrl = params.primaryImageUrl || params.logoUrl || `${hostOrigin}/logo.png`;
+    const colImgW = params.primaryImageWidth || 512;
+    const colImgH = params.primaryImageHeight || 512;
     const collectionSchema: any = {
       "@context": "https://schema.org",
       "@type": "CollectionPage",
+      "@id": `${params.url}#webpage`,
       "name": params.title,
+      "headline": params.title,
       "description": params.description,
-      "url": params.url
+      "url": params.url,
+      "inLanguage": "en",
+      "primaryImageOfPage": {
+        "@type": "ImageObject",
+        "@id": `${params.url}#primaryimage`,
+        "url": colImgUrl,
+        "contentUrl": colImgUrl,
+        "width": colImgW,
+        "height": colImgH,
+        "caption": params.title
+      },
+      "image": {
+        "@id": `${params.url}#primaryimage`
+      },
+      "thumbnailUrl": colImgUrl
     };
 
     if (params.collectionItems && params.collectionItems.length > 0) {
@@ -473,6 +527,29 @@ export async function buildJsonLdSchema(params: BuildSchemaParams): Promise<stri
       });
     }
   } else if (params.pageType === 'home') {
+    const resolvedOrgLogo = params.logoUrl || `${hostOrigin}/logo.png`;
+    const homePrimaryImg = params.primaryImageUrl || resolvedOrgLogo;
+    const homePrimaryW = params.primaryImageWidth || 512;
+    const homePrimaryH = params.primaryImageHeight || 512;
+    const orgLogoObject = {
+      "@type": "ImageObject",
+      "@id": `${hostOrigin}/#logo`,
+      "url": resolvedOrgLogo,
+      "contentUrl": resolvedOrgLogo,
+      "width": 512,
+      "height": 512,
+      "caption": params.siteTitle || 'RummyDex'
+    };
+    const homePrimaryImageObject = {
+      "@type": "ImageObject",
+      "@id": `${hostOrigin}/#primaryimage`,
+      "url": homePrimaryImg,
+      "contentUrl": homePrimaryImg,
+      "width": homePrimaryW,
+      "height": homePrimaryH,
+      "caption": params.title || params.siteTitle || 'RummyDex'
+    };
+
     schemas.push({
       "@context": "https://schema.org",
       "@type": "WebSite",
@@ -480,6 +557,8 @@ export async function buildJsonLdSchema(params: BuildSchemaParams): Promise<stri
       "url": hostOrigin,
       "name": params.siteTitle,
       "description": params.description,
+      "inLanguage": "en",
+      "image": homePrimaryImageObject,
       "potentialAction": {
         "@type": "SearchAction",
         "target": `${hostOrigin}/?q={search_term_string}`,
@@ -490,10 +569,7 @@ export async function buildJsonLdSchema(params: BuildSchemaParams): Promise<stri
         "@id": `${hostOrigin}/#organization`,
         "name": params.siteTitle,
         "url": hostOrigin,
-        "logo": {
-          "@type": "ImageObject",
-          "url": params.logoUrl
-        }
+        "logo": orgLogoObject
       }
     });
 
@@ -504,15 +580,39 @@ export async function buildJsonLdSchema(params: BuildSchemaParams): Promise<stri
       "@id": `${hostOrigin}/#organization`,
       "name": params.siteTitle || 'RummyDex',
       "url": hostOrigin,
-      "logo": {
-        "@type": "ImageObject",
-        "url": params.logoUrl || `${hostOrigin}/logo.png`
-      },
+      "logo": orgLogoObject,
+      "image": orgLogoObject,
       "description": params.description || 'Premium Transparency Directory for Rummy & Gaming Apps'
+    });
+
+    // Dedicated Home WebPage schema locking primaryImageOfPage + thumbnailUrl directly to the exact Website Logo / Site OG Image
+    schemas.push({
+      "@context": "https://schema.org",
+      "@type": "WebPage",
+      "@id": `${hostOrigin}/#webpage`,
+      "url": `${hostOrigin}/`,
+      "name": params.title || params.siteTitle,
+      "headline": params.title || params.siteTitle,
+      "description": params.description,
+      "inLanguage": "en",
+      "isPartOf": {
+        "@id": `${hostOrigin}/#website`
+      },
+      "about": {
+        "@id": `${hostOrigin}/#organization`
+      },
+      "primaryImageOfPage": homePrimaryImageObject,
+      "image": {
+        "@id": `${hostOrigin}/#primaryimage`
+      },
+      "thumbnailUrl": homePrimaryImg
     });
   } else {
     // Static pages (/about, /contact, /terms, /privacy, /faq, /developers, etc.):
-    // Emit WebPage schema with exact page title/headline + BreadcrumbList
+    // Emit WebPage schema with exact page title/headline, primaryImageOfPage + BreadcrumbList
+    const staticImgUrl = params.primaryImageUrl || params.logoUrl || `${hostOrigin}/logo.png`;
+    const staticImgW = params.primaryImageWidth || 512;
+    const staticImgH = params.primaryImageHeight || 512;
     schemas.push({
       "@context": "https://schema.org",
       "@type": "WebPage",
@@ -522,6 +622,19 @@ export async function buildJsonLdSchema(params: BuildSchemaParams): Promise<stri
       "headline": params.title,
       "description": params.description,
       "inLanguage": "en",
+      "primaryImageOfPage": {
+        "@type": "ImageObject",
+        "@id": `${params.url}#primaryimage`,
+        "url": staticImgUrl,
+        "contentUrl": staticImgUrl,
+        "width": staticImgW,
+        "height": staticImgH,
+        "caption": params.title
+      },
+      "image": {
+        "@id": `${params.url}#primaryimage`
+      },
+      "thumbnailUrl": staticImgUrl,
       "isPartOf": {
         "@type": "WebSite",
         "@id": `${hostOrigin}/#website`,
@@ -554,16 +667,24 @@ export async function buildJsonLdSchema(params: BuildSchemaParams): Promise<stri
 
     // On /about, also emit the Organization schema for brand verification
     if (params.url && /\/about\/?$/i.test(params.url)) {
+      const aboutLogoUrl = params.logoUrl || `${hostOrigin}/logo.png`;
+      const aboutLogoObj = {
+        "@type": "ImageObject",
+        "@id": `${hostOrigin}/#logo`,
+        "url": aboutLogoUrl,
+        "contentUrl": aboutLogoUrl,
+        "width": 512,
+        "height": 512,
+        "caption": params.siteTitle || 'RummyDex'
+      };
       schemas.push({
         "@context": "https://schema.org",
         "@type": "Organization",
         "@id": `${hostOrigin}/#organization`,
         "name": params.siteTitle || 'RummyDex',
         "url": hostOrigin,
-        "logo": {
-          "@type": "ImageObject",
-          "url": params.logoUrl || `${hostOrigin}/logo.png`
-        },
+        "logo": aboutLogoObj,
+        "image": aboutLogoObj,
         "description": params.description || 'Premium Transparency Directory for Rummy & Gaming Apps'
       });
     }

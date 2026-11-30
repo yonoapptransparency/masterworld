@@ -247,6 +247,7 @@ const PUBLIC_SETTINGS_ALLOWLIST = new Set<string>([
   'site_title',
   'logo_url',
   'favicon_url',
+  'og_image_url',
   'seo_title',
   'seo_description',
   'seo_keywords',
@@ -279,6 +280,7 @@ const PUBLIC_SETTINGS_ALLOWLIST = new Set<string>([
   'secure_index_title',
   'secure_index_subtitle',
   'banners',
+  'banner_scroll_seconds',
   'news_meta_title',
   'news_meta_description',
   'videos_meta_title',
@@ -342,6 +344,13 @@ export function sanitizePublicSettings(settings: any): any {
       key !== 'turnstile_site_key' &&
       /secret|password|token|api_key|apikey|cloudinary|gemini|totp|bypass|^test_|^_rest_/i.test(key)
     ) {
+      continue;
+    }
+    if (key === 'banner_scroll_seconds') {
+      const n = Number(value);
+      if (Number.isFinite(n) && n > 0) {
+        clean[key] = Math.max(0.5, Math.min(30, Math.round(n * 10) / 10));
+      }
       continue;
     }
     clean[key] = JSON.parse(JSON.stringify(value));
@@ -408,6 +417,7 @@ export function generateStaticDataFileCode(
     meta_description: "",
     logo_url: "",
     favicon_url: "",
+    og_image_url: "",
     helpline_whatsapp: "",
     helpline_telegram: "",
     support_email: "",
@@ -444,6 +454,7 @@ export interface GlobalSettings {
   meta_description: string;
   logo_url: string;
   favicon_url: string;
+  og_image_url?: string;
   helpline_whatsapp: string;
   helpline_telegram: string;
   support_email: string;

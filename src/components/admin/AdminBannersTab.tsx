@@ -1,5 +1,5 @@
 import React from 'react';
-import { LayoutDashboard, Plus, Trash2, Save, Eraser, CheckCircle2 } from 'lucide-react';
+import { LayoutDashboard, Plus, Trash2, Save, Eraser, CheckCircle2, Clock } from 'lucide-react';
 import ImageUpload from '../ImageUpload';
 
 interface AdminBannersTabProps {
@@ -10,13 +10,15 @@ interface AdminBannersTabProps {
   handleClearAllBanners?: () => void;
   handleUpdateBanner?: (index: number, field: string, value: any) => void;
   handleBannerChange?: (id: string, field: string, value: any) => void;
-  handleSaveBanners?: (e: React.FormEvent) => void;
+  handleSaveBanners?: (e: React.FormEvent, extraSettings?: { banner_scroll_seconds?: number }) => void;
   saving: boolean;
   setSaving?: (saving: boolean) => void;
   appsList?: any[];
   newsList?: any[];
   saveSettings?: (settings: any) => Promise<void>;
   settings?: any;
+  bannerScrollSeconds?: number;
+  onChangeBannerScrollSeconds?: (seconds: number) => void;
   triggerHaptic?: () => void;
   toast?: (msg: string, type?: string) => void;
 }
@@ -34,10 +36,44 @@ export const AdminBannersTab = React.memo(({
   setSaving,
   saveSettings,
   settings,
+  bannerScrollSeconds,
+  onChangeBannerScrollSeconds,
   triggerHaptic,
   toast
 }: AdminBannersTabProps) => {
   const [confirmClearAll, setConfirmClearAll] = React.useState(false);
+
+  const parseScrollSeconds = (raw: any): number => {
+    if (raw === '' || raw === null || raw === undefined) return 1.2;
+    const n = Number(raw);
+    if (!Number.isFinite(n) || n <= 0) return 1.2;
+    return Math.max(0.5, Math.min(30, Math.round(n * 10) / 10));
+  };
+
+  const resolvedPropSeconds = bannerScrollSeconds ?? settings?.banner_scroll_seconds;
+
+  const [scrollSecondsInput, setScrollSecondsInput] = React.useState<string>(() =>
+    String(parseScrollSeconds(resolvedPropSeconds))
+  );
+
+  React.useEffect(() => {
+    if (resolvedPropSeconds !== undefined) {
+      const nextStr = String(parseScrollSeconds(resolvedPropSeconds));
+      setScrollSecondsInput((prev) => {
+        if (prev === '' || prev.endsWith('.')) return prev;
+        return parseScrollSeconds(prev) === parseScrollSeconds(nextStr) ? prev : nextStr;
+      });
+    }
+  }, [resolvedPropSeconds]);
+
+  const commitScrollSeconds = (raw: any) => {
+    const clamped = parseScrollSeconds(raw);
+    setScrollSecondsInput(String(clamped));
+    onChangeBannerScrollSeconds?.(clamped);
+    return clamped;
+  };
+
+  const normalizedScrollSeconds = parseScrollSeconds(scrollSecondsInput);
 
   const onRemove = (index: number, id: string) => {
     if (handleDeleteBanner && id) {
@@ -76,11 +112,12 @@ export const AdminBannersTab = React.memo(({
 
   const onSave = async (e: React.FormEvent) => {
     e?.preventDefault?.();
+    const clampedSeconds = commitScrollSeconds(scrollSecondsInput);
     if (handleSaveBanners) {
-      handleSaveBanners(e);
+      handleSaveBanners(e, { banner_scroll_seconds: clampedSeconds });
     } else if (saveSettings && settings) {
       if (setSaving) setSaving(true);
-      await saveSettings({ ...settings, banners });
+      await saveSettings({ ...settings, banners, banner_scroll_seconds: clampedSeconds });
       if (triggerHaptic) triggerHaptic();
       if (setSaving) setSaving(false);
       if (toast) toast(banners.length === 0 ? 'Banners cleared and disabled on website.' : 'Banners Synced to Frontend System.', 'success');
@@ -147,6 +184,74 @@ export const AdminBannersTab = React.memo(({
               </>
             )}
           </button>
+        </div>
+      </div>
+
+      {/* Compact Banner Auto-Scroll Timer Setting */}
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl px-5 py-4 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="flex items-start sm:items-center gap-3">
+          <div className="w-9 h-9 rounded-xl bg-blue-50 dark:bg-blue-950/50 border border-blue-200/70 dark:border-blue-800/60 flex items-center justify-center text-blue-600 dark:text-blue-400 shrink-0">
+            <Clock className="w-4 h-4" />
+          </div>
+          <div>
+            <h3 className="text-xs font-bold text-slate-800 dark:text-white uppercase tracking-wider">
+              Banner Auto-Scroll Speed
+            </h3>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+              Set how many seconds each homepage banner stays visible before sliding to the next one (0.5s – 30s).
+            </p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2.5 flex-wrap">
+          <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-800/80 p-1 rounded-xl border border-slate-200/80 dark:border-slate-700/80">
+            {[1.1, 1.5, 2, 3, 5].map((preset) => {
+              const isActive = Math.abs(normalizedScrollSeconds - preset) < 0.05;
+              return (
+                <button
+                  key={preset}
+                  type="button"
+                  onClick={() => commitScrollSeconds(preset)}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer border-0 ${
+                    isActive
+                      ? 'bg-blue-600 text-white shadow-xs'
+                      : 'bg-transparent text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-700'
+                  }`}
+                >
+                  {preset}s
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="flex items-center gap-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-1.5 focus-within:ring-2 focus-within:ring-blue-500">
+            <input
+              type="number"
+              min={0.5}
+              max={30}
+              step={0.1}
+              value={scrollSecondsInput}
+              onChange={(e) => {
+                const rawVal = e.target.value;
+                setScrollSecondsInput(rawVal);
+                const parsed = Number(rawVal);
+                if (rawVal.trim() !== '' && Number.isFinite(parsed) && parsed >= 0.5 && parsed <= 30) {
+                  onChangeBannerScrollSeconds?.(Math.round(parsed * 10) / 10);
+                }
+              }}
+              onBlur={() => commitScrollSeconds(scrollSecondsInput)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  commitScrollSeconds(scrollSecondsInput);
+                  (e.target as HTMLInputElement).blur();
+                }
+              }}
+              aria-label="Banner scroll interval in seconds"
+              className="w-14 bg-transparent border-0 outline-none text-xs font-black text-slate-900 dark:text-white text-center"
+            />
+            <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400">sec</span>
+          </div>
         </div>
       </div>
       

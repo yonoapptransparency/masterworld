@@ -246,7 +246,7 @@ export function renderHome(apps: any[], settings: any, _news: any[], _videos: an
     ` : '';
 
     featuredBannerHtml = `
-      <div class="w-full relative px-0 sm:px-4 max-w-4xl mx-auto mt-1 mb-1.5 xs:mb-2 sm:mb-2.5 group/carousel select-none">
+      <div data-nosnippet class="w-full relative px-0 sm:px-4 max-w-4xl mx-auto mt-1 mb-1.5 xs:mb-2 sm:mb-2.5 group/carousel select-none">
         <div class="w-full overflow-hidden rounded-2xl sm:rounded-[20px] shadow-md sm:border border-zinc-200/70 dark:border-zinc-800/80 bg-zinc-900/10 dark:bg-zinc-950/60 relative aspect-[16/7] max-h-[340px]">
           <div class="flex h-full w-full">
             <a href="${escapeHtml(resolvedBannerHref)}" class="h-full w-full block flex-shrink-0">

@@ -107,16 +107,206 @@ export function getYoutubeThumbnail(urlStr: string): string {
 }
 
 export function ensureAbsoluteUrl(imgUrl?: string, origin = 'https://www.rummydex.com'): string {
-  if (!imgUrl) return '';
-  if (imgUrl.startsWith('http://') || imgUrl.startsWith('https://') || imgUrl.startsWith('data:')) {
-    return imgUrl;
+  if (!imgUrl || typeof imgUrl !== 'string') return '';
+  const trimmed = imgUrl.trim();
+  if (!trimmed) return '';
+  // Reject control chars, HTML attribute breakers, and protocol-relative open URLs
+  if (/[\r\n\t\x00-\x1f<>"']/.test(trimmed) || trimmed.startsWith('//')) {
+    return '';
   }
-  return `${origin}${imgUrl.startsWith('/') ? '' : '/'}${imgUrl}`;
+  const lower = trimmed.toLowerCase();
+  // Reject non-HTTP schemes (javascript:, vbscript:, data:, file:, blob:, etc.) for SEO/OG/icon/sitemap URLs
+  if (/^[a-z][a-z0-9+.-]*:/i.test(trimmed)) {
+    if (!lower.startsWith('https://') && !lower.startsWith('http://')) {
+      return '';
+    }
+    return trimmed;
+  }
+  const cleanOrigin = origin.replace(/\/+$/, '');
+  return `${cleanOrigin}${trimmed.startsWith('/') ? '' : '/'}${trimmed}`;
+}
+
+export const DEFAULT_SITE_LOGO_URL = 'https://res.cloudinary.com/diewalae4/image/upload/v1786624142/1000134293_sbicyb.png';
+const DEFAULT_SITE_LOGO_TOKEN = '1000134293_sbicyb.png';
+
+/**
+ * Normalizes a Website Logo or Favicon URL into a crisp 1:1 square PNG.
+ * Uses `c_fill,g_center` on Cloudinary so:
+ * - Square logos (256x256, 512x512, 1024x1024) fill 100% edge-to-edge at exact `size x size` with zero white bars.
+ * - Slightly off-square logos preserve true aspect ratio centered cleanly (zero stretching/distortion and zero `c_pad` border).
+ */
+export function getSquareLogoImageUrl(url?: string, size = 512, origin = 'https://www.rummydex.com'): string {
+  if (!url || !String(url).trim()) return '';
+  const absUrl = ensureAbsoluteUrl(String(url).trim(), origin);
+  if (!absUrl) return '';
+  if (absUrl.includes('res.cloudinary.com') && absUrl.includes('/upload/')) {
+    const cleanUrl = absUrl.replace(/\/upload\/(?:(?:[a-z]{1,3}_[a-zA-Z0-9_.:-]+,?)+\/)*/, '/upload/');
+    return cleanUrl.replace('/upload/', `/upload/f_png,q_auto,w_${size},h_${size},c_fill,g_center/`);
+  }
+  if (absUrl.includes('images.unsplash.com')) {
+    return `${absUrl}${absUrl.includes('?') ? '&' : '?'}fm=png&q=85&w=${size}&h=${size}&fit=crop`;
+  }
+  return absUrl;
+}
+
+/**
+ * Optimizes an explicit Admin-uploaded custom widescreen OG image (1200x630) with clean subject-aware fill
+ * (zero muddy c_pad,b_auto sidebars).
+ */
+export function getCustomWidescreenOgUrl(url?: string, origin = 'https://www.rummydex.com'): string {
+  if (!url || !String(url).trim()) return '';
+  const absUrl = ensureAbsoluteUrl(String(url).trim(), origin);
+  if (!absUrl) return '';
+  if (absUrl.includes('res.cloudinary.com') && absUrl.includes('/upload/')) {
+    const cleanUrl = absUrl.replace(/\/upload\/(?:(?:[a-z]{1,3}_[a-zA-Z0-9_.:-]+,?)+\/)*/, '/upload/');
+    return cleanUrl.replace('/upload/', '/upload/f_jpg,q_auto,w_1200,h_630,c_fill,g_auto/');
+  }
+  if (absUrl.includes('images.unsplash.com')) {
+    return `${absUrl}${absUrl.includes('?') ? '&' : '?'}fm=jpg&q=85&w=1200&h=630&fit=crop`;
+  }
+  return absUrl;
+}
+
+/**
+ * Detects whether an OG image URL explicitly requests a 16:9 / 1.91:1 widescreen banner (1200x630).
+ * Unless a URL explicitly specifies widescreen dimensions, RummyDex treats website and app OG images
+ * as 1:1 square logos (512x512) so square logos never appear shrunk, cropped, or surrounded by white bars.
+ */
+export function isExplicitWidescreenOgUrl(url?: string): boolean {
+  if (!url || !String(url).trim()) return false;
+  const s = String(url).trim().toLowerCase();
+  return (
+    s.includes('w_1200') ||
+    s.includes('h_630') ||
+    s.includes('1200x630') ||
+    s.includes('1200_630') ||
+    s.includes('ar_16:9') ||
+    s.includes('ar_1.91')
+  );
+}
+
+export interface ResolvedSiteOgImage {
+  url: string;
+  width: number;
+  height: number;
+  mimeType: string;
+  isLogoFallback: boolean;
+  isSquare: boolean;
+  logoUrl: string;
+  rawLogoUrl: string;
+  rawCustomOgUrl: string;
+}
+
+/**
+ * Single Source of Truth for Website OG Image & Google Search Result Thumbnail.
+ * - If Admin leaves `settings.og_image_url` blank (or identical to `logo_url`, or invalid/base64), automatically
+ *   falls back to the exact Website Logo rendered at 512x512 crisp 1:1 square PNG so Google Search & OpenGraph match 1:1.
+ * - If Admin sets a custom `settings.og_image_url`:
+ *   - By default (square logo / brand icon), renders at 512x512 1:1 square PNG with zero white padding and zero 16:9 cropping.
+ *   - If the URL explicitly requests 1200x630 widescreen (`isExplicitWidescreenOgUrl`), renders at 1200x630.
+ */
+export function resolveSiteOgImage(settings: any, origin = 'https://www.rummydex.com'): ResolvedSiteOgImage {
+  const safeCustomOgUrl = ensureAbsoluteUrl(getField(settings, 'og_image_url').trim(), origin);
+  const safeLogoCandidate =
+    ensureAbsoluteUrl(getField(settings, 'logo_url').trim(), origin) ||
+    ensureAbsoluteUrl(getField(settings, 'favicon_url').trim(), origin) ||
+    DEFAULT_SITE_LOGO_URL;
+  const logoUrl = getSquareLogoImageUrl(safeLogoCandidate, 512, origin) || safeLogoCandidate;
+
+  const hasDistinctCustomOg = Boolean(safeCustomOgUrl && safeCustomOgUrl !== safeLogoCandidate);
+  if (hasDistinctCustomOg) {
+    if (isExplicitWidescreenOgUrl(safeCustomOgUrl)) {
+      const customWidescreenUrl = getCustomWidescreenOgUrl(safeCustomOgUrl, origin) || logoUrl;
+      return {
+        url: customWidescreenUrl,
+        width: 1200,
+        height: 630,
+        mimeType: getImageMimeType(customWidescreenUrl),
+        isLogoFallback: false,
+        isSquare: false,
+        logoUrl,
+        rawLogoUrl: safeLogoCandidate,
+        rawCustomOgUrl: safeCustomOgUrl
+      };
+    }
+
+    const customSquareUrl = getSquareLogoImageUrl(safeCustomOgUrl, 512, origin) || safeCustomOgUrl;
+    return {
+      url: customSquareUrl,
+      width: 512,
+      height: 512,
+      mimeType: getImageMimeType(customSquareUrl),
+      isLogoFallback: false,
+      isSquare: true,
+      logoUrl,
+      rawLogoUrl: safeLogoCandidate,
+      rawCustomOgUrl: safeCustomOgUrl
+    };
+  }
+
+  return {
+    url: logoUrl,
+    width: 512,
+    height: 512,
+    mimeType: getImageMimeType(logoUrl),
+    isLogoFallback: true,
+    isSquare: true,
+    logoUrl,
+    rawLogoUrl: safeLogoCandidate,
+    rawCustomOgUrl: safeCustomOgUrl
+  };
+}
+
+export interface ResolvedSiteFavicons {
+  faviconIco: string;
+  favicon16: string;
+  favicon32: string;
+  favicon48: string;
+  favicon180: string;
+  favicon192: string;
+  isCustom: boolean;
+}
+
+/**
+ * Resolves Google Search-compliant favicons (including 48x48 and 192x192 multiples required by Google Search).
+ * Automatically syncs to Admin's custom `logo_url` whenever `favicon_url` is blank or still the default asset,
+ * preventing any mismatch between the website logo and the Google Search site icon.
+ */
+export function resolveSiteFavicons(settings: any, origin = 'https://www.rummydex.com'): ResolvedSiteFavicons {
+  const rawLogo = ensureAbsoluteUrl(getField(settings, 'logo_url').trim(), origin);
+  const rawFav = ensureAbsoluteUrl(getField(settings, 'favicon_url').trim(), origin);
+  const hasCustomFav = Boolean(rawFav && !rawFav.includes(DEFAULT_SITE_LOGO_TOKEN));
+  const hasCustomLogo = Boolean(rawLogo && !rawLogo.includes(DEFAULT_SITE_LOGO_TOKEN));
+
+  const customSource = hasCustomFav ? rawFav : (hasCustomLogo ? rawLogo : '');
+  if (customSource) {
+    return {
+      faviconIco: getSquareLogoImageUrl(customSource, 32, origin),
+      favicon16: getSquareLogoImageUrl(customSource, 16, origin),
+      favicon32: getSquareLogoImageUrl(customSource, 32, origin),
+      favicon48: getSquareLogoImageUrl(customSource, 48, origin),
+      favicon180: getSquareLogoImageUrl(customSource, 180, origin),
+      favicon192: getSquareLogoImageUrl(customSource, 192, origin),
+      isCustom: true
+    };
+  }
+
+  const defaultSource = rawFav || rawLogo || DEFAULT_SITE_LOGO_URL;
+  return {
+    faviconIco: '/favicon.ico',
+    favicon16: '/favicon-16x16.png',
+    favicon32: '/favicon-32x32.png',
+    favicon48: getSquareLogoImageUrl(defaultSource, 48, origin),
+    favicon180: '/apple-touch-icon.png',
+    favicon192: '/android-chrome-192x192.png',
+    isCustom: false
+  };
 }
 
 export function getOgImageUrl(url?: string, origin = 'https://www.rummydex.com', isNews = false): string {
   if (!url) return '';
   let absUrl = ensureAbsoluteUrl(url, origin);
+  if (!absUrl) return '';
   if (absUrl.includes('res.cloudinary.com') && absUrl.includes('/upload/')) {
     if (absUrl.includes('w_1200') && absUrl.includes('h_630') && (isNews ? !absUrl.includes('c_pad') : true)) {
       return absUrl;
@@ -125,7 +315,7 @@ export function getOgImageUrl(url?: string, origin = 'https://www.rummydex.com',
     if (isNews) {
       return cleanUrl.replace('/upload/', '/upload/f_auto,q_auto,w_1200,h_630,c_fill/');
     }
-    return cleanUrl.replace('/upload/', '/upload/f_jpg,q_auto,w_1200,h_630,c_pad,b_auto/');
+    return cleanUrl.replace('/upload/', '/upload/f_jpg,q_auto,w_1200,h_630,c_fill,g_auto/');
   }
   if (absUrl.includes('images.unsplash.com')) {
     return `${absUrl}${absUrl.includes('?') ? '&' : '?'}fm=jpg&q=85&w=1200&h=630&fit=crop`;
@@ -247,11 +437,14 @@ export function normalizeIsoDate(rawDate?: any, fallback = '2026-09-01T00:00:00+
 export function getImageMimeType(imageUrl?: string): string {
   if (!imageUrl) return 'image/png';
   const lower = String(imageUrl).toLowerCase().split('?')[0].split('#')[0];
-  if (lower.includes('f_webp') || lower.endsWith('.webp')) return 'image/webp';
-  if (lower.includes('f_jpg') || lower.includes('f_jpeg') || lower.endsWith('.jpg') || lower.endsWith('.jpeg')) return 'image/jpeg';
+  if (lower.includes('f_png')) return 'image/png';
+  if (lower.includes('f_webp')) return 'image/webp';
+  if (lower.includes('f_jpg') || lower.includes('f_jpeg')) return 'image/jpeg';
+  if (lower.endsWith('.webp')) return 'image/webp';
+  if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) return 'image/jpeg';
   if (lower.endsWith('.gif')) return 'image/gif';
   if (lower.endsWith('.svg')) return 'image/svg+xml';
-  if (lower.endsWith('.png') || lower.includes('f_png')) return 'image/png';
+  if (lower.endsWith('.png')) return 'image/png';
   if (lower.includes('f_auto')) return 'image/webp';
   return 'image/png';
 }

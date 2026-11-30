@@ -113,6 +113,7 @@ export default function AdminDashboard() {
   const {
     newsList, setNewsList,
     banners, setBanners,
+    bannerScrollSeconds, setBannerScrollSeconds,
     videosList, setVideosList,
     categoriesList, setCategoriesList,
     quickLinksList, setQuickLinksList,
@@ -159,6 +160,9 @@ export default function AdminDashboard() {
         
         await saveSettingsSection('general', {
           ...formSettings,
+          ...(typeof formSettings.logo_url === 'string' ? { logo_url: formSettings.logo_url.trim() } : {}),
+          ...(typeof formSettings.favicon_url === 'string' ? { favicon_url: formSettings.favicon_url.trim() } : {}),
+          ...(typeof formSettings.og_image_url === 'string' ? { og_image_url: formSettings.og_image_url.trim() } : {}),
           meta_description: formSettings.meta_description || formSettings.seo_description || '',
           seo_description: formSettings.seo_description || formSettings.meta_description || ''
         });
@@ -350,11 +354,12 @@ export default function AdminDashboard() {
   const mergedSettings = useMemo(() => ({
     ...settings,
     banners,
+    banner_scroll_seconds: bannerScrollSeconds,
     categories: categoriesList,
     quick_links: quickLinksList,
     website_faqs: websiteFaqsList,
     developers: developersList
-  }), [settings, banners, categoriesList, quickLinksList, websiteFaqsList, developersList]);
+  }), [settings, banners, bannerScrollSeconds, categoriesList, quickLinksList, websiteFaqsList, developersList]);
 
   const currentBase = window.location.pathname.toLowerCase().startsWith('/masterworld') ? 'masterworld' : adminPath;
   if (checkingAuth) {
@@ -426,6 +431,7 @@ export default function AdminDashboard() {
         <div className={activeTab === 'ai-reviews' ? 'p-0 w-full h-[calc(100dvh-44px)] flex flex-col overflow-hidden' : 'p-1.5 sm:p-2.5 lg:p-3 w-full max-w-full'}>
           <AdminTabContent 
             activeTab={activeTab} appsList={appsList} newsList={newsList} banners={banners} videosList={videosList}
+            bannerScrollSeconds={bannerScrollSeconds} setBannerScrollSeconds={setBannerScrollSeconds}
             categoriesList={categoriesList} quickLinksList={quickLinksList} websiteFaqsList={websiteFaqsList} developersList={developersList}
             settings={mergedSettings} gitConfig={gitConfig} db={db} saving={saving} setSaving={setSaving} editingAppId={editingAppId}
             setEditingAppId={setEditingAppId}

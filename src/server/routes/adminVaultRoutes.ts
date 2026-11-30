@@ -4,8 +4,9 @@ import path from 'path';
 import zlib from 'zlib';
 import { safeEncrypt, safeDecrypt, getAesSecret } from '../../lib/secureVault';
 import { fetchStoreData, clearSeoCache, primeSeoCache } from '../../seoHelper';
+import { mergeSettingsByTimestamp } from '../../seo/sync';
 import { compileCanonicalApp, compileCanonicalNews, generateStaticDataFileCode, sanitizePublicSettings, generateSecureVaultFile } from '../../lib/githubSync';
-import { generateAllSitemaps, generateRobotsTxt, buildEdgeRouteManifest } from '../../lib/sitemapGenerator';
+import { generateAllSitemaps, generateRobotsTxt, generateWebManifestJson, buildEdgeRouteManifest } from '../../lib/sitemapGenerator';
 import { cleanSettingsMetaTitles } from '../../lib/seoUtils';
 import { structureHtmlFragment } from '../../lib/safeHtmlPublic';
 import { syncServerAiStudioBrainFromSettings } from './communityRoutes';
@@ -100,9 +101,11 @@ function getMergedData(forceReloadFromDisk = false) {
     ? staticApps
     : (backupApps.length >= staticApps.length ? backupApps : staticApps);
 
-  const settings = (backupBase.settings && Object.keys(backupBase.settings).length > 0)
-    ? { ...(staticBase.settings || staticBase.mockSettings || {}), ...backupBase.settings }
-    : (staticBase.settings || staticBase.mockSettings || {});
+  const staticSettingsObj = staticBase.settings || staticBase.mockSettings || {};
+  const backupSettingsObj = backupBase.settings && Object.keys(backupBase.settings).length > 0 ? backupBase.settings : {};
+  const settings = Object.keys(backupSettingsObj).length > 0
+    ? mergeSettingsByTimestamp(staticSettingsObj, backupSettingsObj)
+    : staticSettingsObj;
 
   const news = (Array.isArray(backupBase.news) && backupBase.news.length > 0)
     ? backupBase.news
@@ -217,12 +220,15 @@ function flushMergedDataToDisk(data: any, prebuilt?: { serverBackupPayload: any;
         } catch (_) {}
       }
     }
+    const webManifestJson = generateWebManifestJson(publicSettings, 'https://www.rummydex.com');
     try {
       writeFileAtomic(path.join(publicDir, 'robots.txt'), robotsTxt);
+      writeFileAtomic(path.join(publicDir, 'site.webmanifest'), webManifestJson);
     } catch (_) {}
     if (fs.existsSync(distDir)) {
       try {
         writeFileAtomic(path.join(distDir, 'robots.txt'), robotsTxt);
+        writeFileAtomic(path.join(distDir, 'site.webmanifest'), webManifestJson);
       } catch (_) {}
     }
   } catch (e) {
@@ -442,12 +448,24 @@ adminVaultRouter.post('/api/v1/admin/app/delete', (req, res) => {
   }
 });
 
+const normalizeBannerScrollInRecord = (record: Record<string, any>): Record<string, any> => {
+  if (!record || typeof record !== 'object' || record.banner_scroll_seconds === undefined) return record;
+  const n = Number(record.banner_scroll_seconds);
+  return {
+    ...record,
+    banner_scroll_seconds:
+      Number.isFinite(n) && n > 0
+        ? Math.max(0.5, Math.min(30, Math.round(n * 10) / 10))
+        : 1.2,
+  };
+};
+
 adminVaultRouter.post('/api/v1/admin/save-settings', (req, res) => {
   try {
     const { settings } = req.body || {};
     if (settings && typeof settings === 'object' && !Array.isArray(settings)) {
       const current = getMergedData();
-      const safeSettings = sanitizePlainRecord(settings);
+      const safeSettings = normalizeBannerScrollInRecord(sanitizePlainRecord(settings));
       current.settings = { ...current.settings, ...safeSettings, last_updated: new Date().toISOString() };
       writeMergedData(current, { background: true });
       return res.json({ success: true, settings: current.settings });
@@ -463,7 +481,7 @@ adminVaultRouter.post('/api/v1/admin/settings/save-section', (req, res) => {
     const { section, data, settings } = req.body || {};
     const current = getMergedData();
     if (settings && typeof settings === 'object' && !Array.isArray(settings)) {
-      const safeSettings = sanitizePlainRecord(settings);
+      const safeSettings = normalizeBannerScrollInRecord(sanitizePlainRecord(settings));
       current.settings = { ...current.settings, ...safeSettings, last_updated: new Date().toISOString() };
     } else if (typeof section === 'string' && section.trim()) {
       const cleanSection = section.trim();
@@ -471,8 +489,12 @@ adminVaultRouter.post('/api/v1/admin/settings/save-section', (req, res) => {
         return res.status(400).json({ success: false, error: 'Invalid settings section name.' });
       }
       if (cleanSection === 'general' || cleanSection === 'seo') {
-        const safeData = sanitizePlainRecord(data);
+        const safeData = normalizeBannerScrollInRecord(sanitizePlainRecord(data));
         current.settings = { ...current.settings, ...safeData, last_updated: new Date().toISOString() };
+      } else if (cleanSection === 'banner_scroll_seconds') {
+        const n = Number(data);
+        const clamped = Number.isFinite(n) && n > 0 ? Math.max(0.5, Math.min(30, Math.round(n * 10) / 10)) : 1.2;
+        current.settings = { ...current.settings, banner_scroll_seconds: clamped, last_updated: new Date().toISOString() };
       } else {
         current.settings = { ...current.settings, [cleanSection]: data, last_updated: new Date().toISOString() };
       }

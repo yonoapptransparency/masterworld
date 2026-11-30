@@ -91,6 +91,32 @@ export function mergeItemsByTimestamp(localItems: any[], remoteItems: any[], isA
   return Array.from(map.values());
 }
 
+const CLEARABLE_OPTIONAL_SETTINGS_KEYS = new Set(['og_image_url', 'favicon_url']);
+
+export function mergeSettingsByTimestamp(primarySettings: any, secondarySettings: any): Record<string, any> {
+  const sA = primarySettings && typeof primarySettings === 'object' ? primarySettings : {};
+  const sB = secondarySettings && typeof secondarySettings === 'object' ? secondarySettings : {};
+  const timeA = sA.last_updated ? Date.parse(String(sA.last_updated)) || 0 : 0;
+  const timeB = sB.last_updated ? Date.parse(String(sB.last_updated)) || 0 : 0;
+  const baseSettings = timeB >= timeA ? sA : sB;
+  const overlaySettings = timeB >= timeA ? sB : sA;
+
+  const merged: Record<string, any> = { ...baseSettings };
+  for (const [k, v] of Object.entries(overlaySettings)) {
+    if (
+      !CLEARABLE_OPTIONAL_SETTINGS_KEYS.has(k) &&
+      typeof v === 'string' &&
+      v.trim() === '' &&
+      typeof merged[k] === 'string' &&
+      merged[k].trim() !== ''
+    ) {
+      continue;
+    }
+    merged[k] = v;
+  }
+  return cleanSettingsMetaTitles(merged);
+}
+
 // Dynamically resolve staticData directly from filesystem to bypass caching
 const getStaticData = () => {
   let backupData: any = null;
@@ -120,18 +146,7 @@ const getStaticData = () => {
 
   const staticSettings = staticJsonData ? (staticJsonData.mockSettings || staticJsonData.settings || {}) : {};
   const backupSettings = backupData && backupData.settings ? backupData.settings : {};
-  const backupSettingsTime = backupSettings.last_updated ? new Date(backupSettings.last_updated).getTime() : 0;
-  const staticSettingsTime = staticSettings.last_updated ? new Date(staticSettings.last_updated).getTime() : 0;
-  const baseSettings = backupSettingsTime >= staticSettingsTime ? staticSettings : backupSettings;
-  const overlaySettings = backupSettingsTime >= staticSettingsTime ? backupSettings : staticSettings;
-  const rawMergedSettings: Record<string, any> = { ...baseSettings };
-  for (const [k, v] of Object.entries(overlaySettings || {})) {
-    if (typeof v === 'string' && v.trim() === '' && typeof rawMergedSettings[k] === 'string' && rawMergedSettings[k].trim() !== '') {
-      continue;
-    }
-    rawMergedSettings[k] = v;
-  }
-  const mergedSettings = cleanSettingsMetaTitles(rawMergedSettings);
+  const mergedSettings = mergeSettingsByTimestamp(staticSettings, backupSettings);
 
   const mergedVideos = (backupData && Array.isArray(backupData.videos) && backupData.videos.length > 0)
     ? backupData.videos
@@ -233,14 +248,9 @@ export async function syncFromFirestore(): Promise<any> {
       ]);
 
       const remoteSettings = settingsRes?.fields ? parseFirestoreDoc(settingsRes.fields) : {};
-      const mergedRemoteSettings: Record<string, any> = { ...(fallbackData.settings || {}) };
-      for (const [k, v] of Object.entries(remoteSettings || {})) {
-        if (typeof v === 'string' && v.trim() === '' && typeof mergedRemoteSettings[k] === 'string' && mergedRemoteSettings[k].trim() !== '') {
-          continue;
-        }
-        mergedRemoteSettings[k] = v;
-      }
-      const settings = cleanSettingsMetaTitles(mergedRemoteSettings);
+      const settings = Object.keys(remoteSettings).length > 0
+        ? mergeSettingsByTimestamp(fallbackData.settings || {}, remoteSettings)
+        : cleanSettingsMetaTitles({ ...(fallbackData.settings || {}) });
 
       const newsParsed = newsRes?.fields ? parseFirestoreDoc(newsRes.fields) : null;
       const remoteNews = Array.isArray(newsParsed?.items) ? newsParsed.items : [];

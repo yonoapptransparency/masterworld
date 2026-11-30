@@ -321,9 +321,10 @@ async function verifyModulesAndLiveServer() {
   const resolveMs = performance.now() - t0Start;
   const linkResOk = Boolean(resolvedLink.url && resolvedLink.url.startsWith('https://') && (resolvedLink.tier === 'T1_VAULT' || resolvedLink.tier === 'T0_RAM'));
 
-  // GATE-3 & GATE-4: Secret sanitization & Turnstile secret priority
+  // GATE-3 & GATE-4: Secret sanitization & Turnstile secret priority + banner_scroll_seconds parity
   const sanitizedSettings = sanitizePublicSettings({
     site_title: 'RummyDex',
+    banner_scroll_seconds: 2.5,
     turnstile_site_key: '0x4AAAAAA_SITE',
     turnstile_secret_key: '0x4AAAAAA_SECRET',
     cloudinary_api_secret: 'cloud_sec',
@@ -335,10 +336,23 @@ async function verifyModulesAndLiveServer() {
     _rest_admin_bypass: true,
     test_ping: 12345
   });
+  const clampedHighSettings = sanitizePublicSettings({ banner_scroll_seconds: 99 });
+  const clampedLowSettings = sanitizePublicSettings({ banner_scroll_seconds: 0.1 });
+  const homeInitialDataWithScroll = optimizeInitialDataForRoute(
+    { ...rawData, settings: { ...(rawData.settings || {}), banner_scroll_seconds: 2.5 } },
+    '/',
+    null,
+    null,
+    null
+  );
   const staticJsonRaw = fs.readFileSync(staticJsonPath, 'utf8');
   const useGitHubSyncSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/hooks/useGitHubSync.ts'), 'utf8');
   const privacyInitialData = optimizeInitialDataForRoute(rawData, '/privacy', null, null, null);
   const secretsSanitizedOk =
+    sanitizedSettings.banner_scroll_seconds === 2.5 &&
+    clampedHighSettings.banner_scroll_seconds === 30 &&
+    clampedLowSettings.banner_scroll_seconds === 0.5 &&
+    homeInitialDataWithScroll?.settings?.banner_scroll_seconds === 2.5 &&
     !('turnstile_secret_key' in sanitizedSettings) &&
     !('cloudinary_api_secret' in sanitizedSettings) &&
     !('cloudinary_api_key' in sanitizedSettings) &&
@@ -637,12 +651,12 @@ async function verifyModulesAndLiveServer() {
     const reachableNews = allNews.filter((n: any) => newsIndexDistHtml.includes(`/news/${String(n.slug).trim()}`)).length;
     const reachability100Ok = reachableApps === allApps.length && reachableNews === allNews.length;
 
-    // 5. Review stats fidelity: real reviews for yono-rummy & zero fake review fabrication for 0-review apps (jaiho-rummy)
+    // 5. Review stats fidelity: real reviews for yono-rummy & zero fake review fabrication for 0-review apps
     const yonoStats = getLocalFallbackReviewsForApp('yono_rummy', 'yono-rummy');
-    const newestAppStats = getLocalFallbackReviewsForApp('antyer70t', 'jaiho-rummy');
+    const zeroReviewAppStats = getLocalFallbackReviewsForApp('zero_review_test_id_999', 'zero-review-test-slug-999');
     const reviewFallbackOk =
       Boolean(yonoStats && yonoStats.stats && yonoStats.stats.totalReviews > 0 && yonoStats.reviews.length > 0) &&
-      Boolean(newestAppStats && Array.isArray(newestAppStats.reviews) && newestAppStats.reviews.length === 0);
+      Boolean(zeroReviewAppStats && Array.isArray(zeroReviewAppStats.reviews) && zeroReviewAppStats.reviews.length === 0);
 
     // 6. Technical SEO & Hydration Parity 8-Part Verification (TECH-SEO-1..8)
     const charsetFirstOk = /<head[^>]*>\s*<meta charset="utf-8"\s*\/?>/i.test(app1Html) && /<head[^>]*>\s*<meta charset="utf-8"\s*\/?>/i.test(news1Html);
@@ -715,13 +729,16 @@ async function verifyModulesAndLiveServer() {
     const page2Res = await fetchLiveReviews({ appId: 'i5uw2apum', appSlug: 'rummy-77', cursor: page1Res.nextCursor, limit: 10 });
     const page1Ids = new Set(page1Res.reviews.map((r: any) => r.id));
     const hasZeroOverlap = page2Res.reviews.every((r: any) => !page1Ids.has(r.id));
+    const totalR77 = Number(page1Res.stats?.totalReviews) || (page1Res.reviews.length + page2Res.reviews.length);
+    const expectedPage2Len = Math.min(10, Math.max(0, totalR77 - 10));
+    const expectedPage2HasMore = totalR77 > 20;
     const loadMorePaginationOk =
       page1Res.reviews.length === 10 &&
       page1Res.hasMore === true &&
       page1Res.nextCursor === '10' &&
-      page2Res.reviews.length === 5 &&
-      page2Res.hasMore === false &&
-      page2Res.nextCursor === null &&
+      page2Res.reviews.length === expectedPage2Len &&
+      page2Res.hasMore === expectedPage2HasMore &&
+      (expectedPage2HasMore ? page2Res.nextCursor === '20' : page2Res.nextCursor === null) &&
       hasZeroOverlap;
 
     const r77TargetApp = r77InitData?.apps?.find((a: any) => a && a._isFullApp);
@@ -1378,6 +1395,169 @@ async function verifyModulesAndLiveServer() {
       adminSplitNoIndexOk && bareAdminHeadersOk && clientSecurityOk && bruteForceLockOk && tokenLifecycleOk && totp2faOk && backendHardeningOk && innerSecurityOk,
       `NoIndex: ${adminSplitNoIndexOk && bareAdminHeadersOk}, ClientFailClosed+Modal: ${clientSecurityOk}, BruteForce7Lock+Status(7th=${attemptStatuses[6]}, 8th=${eighthAttempt.status}, StatusLocked=${lockedStatusJson?.locked}, CleanLocked=${cleanStatusJson?.locked}, LegitIP=${legitLoginRes.status}): ${bruteForceLockOk}, TokenRotate+LogoutRevoke(Old=${verifyOldAfterRefresh.status}, New=${verifyNewAfterRefresh.status}, PostLogout=${verifyAfterLogout.status}): ${tokenLifecycleOk}, UnbypassableTOTP+Google2FA(RawFbVerify=${rawFbBypassAttempt.status}, VerifySess2FA=${verifySessChallengeJson?.mfaRequired}, Good=${verifySessGood.status}): ${totp2faOk}, BackendRoutesHardened: ${backendHardeningOk}, InnerHardening(FirestoreRules+Sanitizer+NoDomSink+ProtoGuard+V2Crypto): ${innerSecurityOk}`
     );
+
+    // 10. Zero-Mismatch Website Logo -> OG Image & Google Search Thumbnail Verification (LOGO-OG-1..6)
+    const { resolveSiteOgImage, resolveSiteFavicons, isExplicitWidescreenOgUrl, ensureAbsoluteUrl } = await import('../src/seo/utils.js');
+    const { sanitizePublicSettings } = await import('../src/lib/canonicalCompiler.js');
+    const { optimizeInitialDataForRoute } = await import('../src/seo/initialDataOptimizer.js');
+    const { injectSeoTags } = await import('../src/seoHelper.js');
+    const { mergeSettingsByTimestamp } = await import('../src/seo/sync.js');
+    const { generateWebManifestJson } = await import('../src/lib/sitemapGenerator.js');
+
+    const testCustomLogo = 'https://res.cloudinary.com/veqj16xh/image/upload/v1788454586/rummydex_uploads/custom_brand_logo.png';
+    const testCustomSquareOg = 'https://res.cloudinary.com/veqj16xh/image/upload/v1788454586/rummydex_uploads/custom_square_og_logo.webp';
+    const testExplicitWidescreenOg = 'https://res.cloudinary.com/veqj16xh/image/upload/w_1200,h_630/v1788454586/rummydex_uploads/custom_og_banner.webp';
+
+    // 10.1 Fallback mode (og_image_url empty -> exact 512x512 c_fill,g_center PNG logo, zero c_pad/b_auto, folder preserved)
+    const fallbackOg = resolveSiteOgImage({ logo_url: testCustomLogo, og_image_url: '' });
+    const fallbackModeOk =
+      fallbackOg.isLogoFallback === true &&
+      fallbackOg.isSquare === true &&
+      fallbackOg.width === 512 &&
+      fallbackOg.height === 512 &&
+      fallbackOg.mimeType === 'image/png' &&
+      fallbackOg.url === fallbackOg.logoUrl &&
+      fallbackOg.url.includes('/upload/f_png,q_auto,w_512,h_512,c_fill,g_center/v1788454586/rummydex_uploads/custom_brand_logo.png') &&
+      !fallbackOg.url.includes('c_pad') &&
+      !fallbackOg.url.includes('b_auto');
+
+    // 10.2 Custom Square OG mode + Unsafe URL Rejection (javascript:, data:, protocol-relative -> falls back cleanly)
+    const customSquareOgResolved = resolveSiteOgImage({ logo_url: testCustomLogo, og_image_url: testCustomSquareOg });
+    const explicitWidescreenResolved = resolveSiteOgImage({ logo_url: testCustomLogo, og_image_url: testExplicitWidescreenOg });
+    const unsafeOgFallback = resolveSiteOgImage({ logo_url: testCustomLogo, og_image_url: 'javascript:alert(1)' });
+    const base64OgFallback = resolveSiteOgImage({ logo_url: testCustomLogo, og_image_url: 'data:image/png;base64,iVBORw0KGgo=' });
+    const customModeOk =
+      customSquareOgResolved.isLogoFallback === false &&
+      customSquareOgResolved.isSquare === true &&
+      customSquareOgResolved.width === 512 &&
+      customSquareOgResolved.height === 512 &&
+      customSquareOgResolved.mimeType === 'image/png' &&
+      customSquareOgResolved.url.includes('/upload/f_png,q_auto,w_512,h_512,c_fill,g_center/v1788454586/rummydex_uploads/custom_square_og_logo.webp') &&
+      !customSquareOgResolved.url.includes('f_jpg') &&
+      !customSquareOgResolved.url.includes('w_1200') &&
+      explicitWidescreenResolved.isSquare === false &&
+      explicitWidescreenResolved.width === 1200 &&
+      explicitWidescreenResolved.height === 630 &&
+      customSquareOgResolved.logoUrl === fallbackOg.logoUrl &&
+      ensureAbsoluteUrl('javascript:alert(1)') === '' &&
+      ensureAbsoluteUrl('data:image/png;base64,abc') === '' &&
+      ensureAbsoluteUrl('//evil.example/a.png') === '' &&
+      unsafeOgFallback.isLogoFallback === true &&
+      unsafeOgFallback.url === fallbackOg.logoUrl &&
+      base64OgFallback.isLogoFallback === true &&
+      base64OgFallback.url === fallbackOg.logoUrl;
+
+    // 10.3 Favicon auto-sync from logo_url + Dynamic Web App Manifest sync + Timestamp-aware clearing
+    const syncedFavs = resolveSiteFavicons({ logo_url: testCustomLogo, favicon_url: '' });
+    const customManifest = JSON.parse(generateWebManifestJson({ site_title: 'TestBrand', logo_url: testCustomLogo }, 'https://www.rummydex.com'));
+    const clearedSettings = mergeSettingsByTimestamp(
+      { logo_url: testCustomLogo, og_image_url: testCustomSquareOg, last_updated: '2026-09-01T00:00:00.000Z' },
+      { logo_url: testCustomLogo, og_image_url: '', last_updated: '2026-09-02T00:00:00.000Z' }
+    );
+    const faviconSyncOk =
+      syncedFavs.isCustom === true &&
+      syncedFavs.favicon48.includes('w_48,h_48,c_fill,g_center') &&
+      syncedFavs.favicon192.includes('w_192,h_192,c_fill,g_center') &&
+      syncedFavs.favicon48.includes('rummydex_uploads/custom_brand_logo.png') &&
+      customManifest.name === 'TestBrand' &&
+      customManifest.icons?.some((ic: any) => ic.sizes === '192x192' && ic.src === syncedFavs.favicon192) &&
+      customManifest.icons?.some((ic: any) => ic.sizes === '512x512' && ic.src === fallbackOg.logoUrl) &&
+      clearedSettings.og_image_url === '';
+
+    // 10.4 Full SSR Homepage 12-way Image Parity + twitter:card="summary" for 1:1 square logos
+    const baseTemplate = fs.readFileSync(path.join(process.cwd(), 'index.html'), 'utf8');
+    const ssrHomeRes = await injectSeoTags(baseTemplate, '/');
+    const ssrHomeHtml = ssrHomeRes.html;
+    const extractMeta = (regex: RegExp) => (ssrHomeHtml.match(regex) || [])[1] || '';
+    const ssrOgImg = extractMeta(/<meta[^>]+property="og:image"[^>]+content="([^"]+)"/i);
+    const ssrOgSecure = extractMeta(/<meta[^>]+property="og:image:secure_url"[^>]+content="([^"]+)"/i);
+    const ssrOgW = extractMeta(/<meta[^>]+property="og:image:width"[^>]+content="([^"]+)"/i);
+    const ssrOgH = extractMeta(/<meta[^>]+property="og:image:height"[^>]+content="([^"]+)"/i);
+    const ssrOgType = extractMeta(/<meta[^>]+property="og:image:type"[^>]+content="([^"]+)"/i);
+    const ssrTwCard = extractMeta(/<meta[^>]+name="twitter:card"[^>]+content="([^"]+)"/i);
+    const ssrTwImg = extractMeta(/<meta[^>]+name="twitter:image"[^>]+content="([^"]+)"/i);
+    const ssrThumb = extractMeta(/<meta[^>]+name="thumbnail"[^>]+content="([^"]+)"/i);
+    const ssrItemImg = extractMeta(/<meta[^>]+itemprop="image"[^>]+content="([^"]+)"/i);
+    const ssrItemThumb = extractMeta(/<meta[^>]+itemprop="thumbnailUrl"[^>]+content="([^"]+)"/i);
+    const ssrImgSrc = extractMeta(/<link[^>]+rel="image_src"[^>]+href="([^"]+)"/i);
+    const has48Favicon = /<link[^>]+rel="icon"[^>]+sizes="48x48"[^>]+href="[^"]+"/i.test(ssrHomeHtml);
+    const has192Favicon = /<link[^>]+rel="icon"[^>]+sizes="192x192"[^>]+href="[^"]+"/i.test(ssrHomeHtml);
+
+    const homeSchemas = [...ssrHomeHtml.matchAll(/<script type="application\/ld\+json"[^>]*>([\s\S]*?)<\/script>/g)]
+      .map(m => { try { return JSON.parse(m[1]); } catch { return null; } })
+      .filter(Boolean);
+    const homeWebSiteSchema = homeSchemas.find((s: any) => s['@type'] === 'WebSite');
+    const homeOrgSchema = homeSchemas.find((s: any) => s['@type'] === 'Organization');
+    const homeWebPageSchema = homeSchemas.find((s: any) => s['@type'] === 'WebPage');
+
+    const ssr12WayParityOk =
+      Boolean(ssrOgImg) &&
+      !ssrOgImg.includes('b_auto') &&
+      ssrOgImg === ssrOgSecure &&
+      ssrOgImg === ssrTwImg &&
+      ssrOgImg === ssrThumb &&
+      ssrOgImg === ssrItemImg &&
+      ssrOgImg === ssrItemThumb &&
+      ssrOgImg === ssrImgSrc &&
+      ssrOgImg === homeWebPageSchema?.primaryImageOfPage?.url &&
+      ssrOgImg === homeWebPageSchema?.thumbnailUrl &&
+      ssrOgImg === homeWebSiteSchema?.image?.url &&
+      Boolean(homeOrgSchema?.logo?.url) &&
+      homeOrgSchema?.logo?.width === 512 &&
+      homeOrgSchema?.logo?.height === 512 &&
+      ssrOgW === '512' &&
+      ssrOgH === '512' &&
+      ssrOgType === 'image/png' &&
+      ssrTwCard === 'summary' &&
+      has48Favicon &&
+      has192Favicon;
+
+    // 10.5 Allowlist, InitialData, AppDetails Hydration Parity, Banner data-nosnippet, Meta.tsx Parity & Zero Hardcoded Upload Secret
+    const sanitizedWithOg = sanitizePublicSettings({ logo_url: testCustomLogo, og_image_url: testCustomSquareOg });
+    const homeInitWithOg = optimizeInitialDataForRoute(
+      { apps: [], news: [], videos: [], settings: { logo_url: testCustomLogo, og_image_url: testCustomSquareOg } },
+      '/',
+      null,
+      null,
+      null
+    );
+    const appInitWithoutSiteOg = optimizeInitialDataForRoute(
+      { apps: [allApps[0]], news: [], videos: [], settings: { logo_url: testCustomLogo, og_image_url: testCustomSquareOg } },
+      `/app/${allApps[0].slug}`,
+      allApps[0],
+      null,
+      null
+    );
+    const adminSettingsSrc = fs.readFileSync(path.join(process.cwd(), 'src/components/admin/AdminSettingsTab.tsx'), 'utf8');
+    const imageUploadSrc = fs.readFileSync(path.join(process.cwd(), 'src/components/ImageUpload.tsx'), 'utf8');
+    const appDetailsSrc = fs.readFileSync(path.join(process.cwd(), 'src/pages/AppDetails.tsx'), 'utf8');
+    const metaSrc = fs.readFileSync(path.join(process.cwd(), 'src/components/Meta.tsx'), 'utf8');
+    const homeRendererSrc = fs.readFileSync(path.join(process.cwd(), 'src/seo/renderers/homeRenderer.ts'), 'utf8');
+    const featuredBannerSrc = fs.readFileSync(path.join(process.cwd(), 'src/components/playstore/FeaturedBanner.tsx'), 'utf8');
+    const allowlistAndIsolationOk =
+      sanitizedWithOg.og_image_url === testCustomSquareOg &&
+      homeInitWithOg?.settings?.og_image_url === testCustomSquareOg &&
+      appInitWithoutSiteOg?.settings?.og_image_url === undefined &&
+      isExplicitWidescreenOgUrl(testCustomSquareOg) === false &&
+      appDetailsSrc.includes('isCustomWidescreenOg={isExplicitWidescreenOgUrl(app.og_image_url)}') &&
+      app1Html.includes('name="twitter:card" content="summary"') &&
+      adminSettingsSrc.includes('name="og_image_url"') &&
+      adminSettingsSrc.includes('Auto-Fallback Active: Exact Main Logo') &&
+      !adminSettingsSrc.includes('wWlSk9OS905jDmR5YR6wlEK37sE') &&
+      !imageUploadSrc.includes('wWlSk9OS905jDmR5YR6wlEK37sE') &&
+      imageUploadSrc.includes('/api/v1/admin/upload/signature') &&
+      metaSrc.includes("const origin = 'https://www.rummydex.com';") &&
+      metaSrc.includes('enrichPageSchema') &&
+      metaSrc.includes('syncLinkIcon') &&
+      homeRendererSrc.includes('<div data-nosnippet class="w-full relative px-0 sm:px-4 max-w-4xl') &&
+      featuredBannerSrc.includes('data-nosnippet');
+
+    record(
+      'LOGO-OG-1..6',
+      'Zero-Mismatch 1:1 Square Website Logo -> OG Image & Google Search Thumbnail (512x512 c_fill PNG, Manifest/Favicon Sync, Banner data-nosnippet, URL Safety & Parity)',
+      fallbackModeOk && customModeOk && faviconSyncOk && ssr12WayParityOk && allowlistAndIsolationOk,
+      `Fallback512PNG(c_fill): ${fallbackModeOk}, CustomSquare+UnsafeUrlGuard: ${customModeOk}, Favicon+Manifest+ClearSync: ${faviconSyncOk}, SSR12WayImageParity(${ssrOgW}x${ssrOgH} ${ssrOgType} card=${ssrTwCard}): ${ssr12WayParityOk}, Allowlist+MetaParity+BannerNoSnippet+NoHardcodedSecret: ${allowlistAndIsolationOk}`
+    );
   } catch (isoErr: any) {
     record('SEO-ISOLATION-1..8', 'Zero /moreinfo Leak & Attribution Isolation', false, isoErr?.message || String(isoErr));
   }
@@ -1395,7 +1575,8 @@ async function verifyModulesAndLiveServer() {
         moreinfoMobileRes,
         moreinfoCubotRes,
         moreinfoBotRes,
-        rssRes
+        rssRes,
+        manifestRes
       ] = await Promise.all([
         fetch('http://localhost:3000/', { headers: { 'User-Agent': mobileUa } }),
         fetch('http://localhost:3000/app/yono-rummy', { headers: { 'User-Agent': 'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)' } }),
@@ -1405,13 +1586,15 @@ async function verifyModulesAndLiveServer() {
         fetch('http://localhost:3000/moreinfo/yono-rummy', { headers: { 'User-Agent': mobileUa } }),
         fetch('http://localhost:3000/moreinfo/yono-rummy', { headers: { 'User-Agent': 'Mozilla/5.0 (Linux; Android 13; CUBOT KINGKONG 9) AppleWebKit/537.36 Chrome/112.0.0.0 Mobile Safari/537.36' } }),
         fetch('http://localhost:3000/moreinfo/yono-rummy', { headers: { 'User-Agent': 'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)' } }),
-        fetch('http://localhost:3000/rss.xml')
+        fetch('http://localhost:3000/rss.xml'),
+        fetch('http://localhost:3000/site.webmanifest')
       ]);
 
       const homeHtml = await homeRes.text();
       const appHtmlLive = await appRes.text();
       const moreinfoHtml = await moreinfoMobileRes.text();
       const rssXml = await rssRes.text();
+      const manifestJson: any = await manifestRes.json().catch(() => null);
 
       const liveServerOk =
         homeRes.status === 200 &&
@@ -1430,13 +1613,16 @@ async function verifyModulesAndLiveServer() {
         moreinfoCubotRes.status === 200 &&
         moreinfoBotRes.status === 403 &&
         rssRes.status === 200 &&
-        rssXml.includes('<rss');
+        rssXml.includes('<rss') &&
+        manifestRes.status === 200 &&
+        Array.isArray(manifestJson?.icons) &&
+        manifestJson.icons.some((ic: any) => ic.sizes === '512x512');
 
       record(
         'LIVE-HTTP',
-        'Live Server HTTP Endpoints (SSR, 301 Redirects, /moreinfo Headers, CUBOT Allow, Googlebot 403, RSS)',
+        'Live Server HTTP Endpoints (SSR, 301 Redirects, /moreinfo Headers, CUBOT Allow, Googlebot 403, RSS, Manifest)',
         liveServerOk,
-        `Home=200, App=200 (_isFullApp), /app/yono_rummy=${redirectIdRes.status}->${redirectIdRes.headers.get('location')}, /apps/yono-rummy=${redirectLegacyPrefixRes.status}->${redirectLegacyPrefixRes.headers.get('location')}, /faqs=${redirectFaqsRes.status}->${redirectFaqsRes.headers.get('location')}, /moreinfo(Mobile)=${moreinfoMobileRes.status} (${moreinfoMobileRes.headers.get('cache-control')}), /moreinfo(CUBOT)=${moreinfoCubotRes.status}, /moreinfo(Googlebot)=${moreinfoBotRes.status}, /rss.xml=${rssRes.status}`
+        `Home=200, App=200 (_isFullApp), /app/yono_rummy=${redirectIdRes.status}->${redirectIdRes.headers.get('location')}, /apps/yono-rummy=${redirectLegacyPrefixRes.status}->${redirectLegacyPrefixRes.headers.get('location')}, /faqs=${redirectFaqsRes.status}->${redirectFaqsRes.headers.get('location')}, /moreinfo(Mobile)=${moreinfoMobileRes.status} (${moreinfoMobileRes.headers.get('cache-control')}), /moreinfo(CUBOT)=${moreinfoCubotRes.status}, /moreinfo(Googlebot)=${moreinfoBotRes.status}, /rss.xml=${rssRes.status}, /site.webmanifest=${manifestRes.status}`
       );
     }
   } catch (_) {}

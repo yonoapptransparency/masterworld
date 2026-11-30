@@ -25,6 +25,8 @@ async function startServer() {
 
   app.set('trust proxy', 1);
 
+  const isProd = process.env.NODE_ENV === 'production';
+
   app.use(helmet({
     contentSecurityPolicy: {
       directives: {
@@ -38,13 +40,14 @@ async function startServer() {
         connectSrc: ["'self'", "https://generativelanguage.googleapis.com", "https://api.github.com", "https://res.cloudinary.com", "https://api.cloudinary.com", "https://challenges.cloudflare.com", "https://firestore.googleapis.com", "https://*.firebaseio.com", "https://identitytoolkit.googleapis.com", "https://cloudflareinsights.com"],
         objectSrc: ["'none'"],
         baseUri: ["'self'"],
-        frameAncestors: ["'self'", "https://aistudio.google.com", "https://*.google.com", "https://*.run.app"]
+        frameAncestors: ["'self'", "https://aistudio.google.com", "https://*.google.com", "https://*.run.app"],
+        upgradeInsecureRequests: isProd ? [] : null
       }
     },
     crossOriginEmbedderPolicy: false,
     crossOriginOpenerPolicy: false,
     crossOriginResourcePolicy: false,
-    hsts: { maxAge: 63072000, includeSubDomains: true, preload: true },
+    hsts: isProd ? { maxAge: 63072000, includeSubDomains: true, preload: true } : false,
     frameguard: false,
     xssFilter: true,
     noSniff: true,
@@ -186,28 +189,47 @@ async function startServer() {
 
   // Vite middleware for development or Static Assets for production
   let viteDevServer: any = null;
+  let viteReadyPromise: Promise<any> | null = null;
   if (process.env.NODE_ENV !== "production") {
-    try {
-      const { createServer: createViteServer } = await import("vite");
-      viteDevServer = await createViteServer({
-        server: {
-          middlewareMode: true,
-          hmr: false,
-          watch: {
-            ignored: [
-              '**/.data/**',
-              '**/aiStudioBrain.json',
-              '**/*.log',
-              '**/server_requests.log'
-            ]
-          }
-        },
-        appType: "custom",
-      });
-      app.use(viteDevServer.middlewares);
-    } catch (e) {
-      console.error("Failed to initialize Vite middleware:", e);
-    }
+    viteReadyPromise = (async () => {
+      try {
+        const { createServer: createViteServer } = await import("vite");
+        const created = await createViteServer({
+          server: {
+            middlewareMode: true,
+            hmr: false,
+            ws: false,
+            watch: {
+              ignored: [
+                '**/.data/**',
+                '**/aiStudioBrain.json',
+                '**/*.log',
+                '**/server_requests.log',
+                '**/dist/**',
+                '**/public/data/**',
+                '**/api/**',
+                '**/functions/**',
+                '**/.git/**'
+              ]
+            }
+          },
+          appType: "custom",
+        });
+        viteDevServer = created;
+        return created;
+      } catch (e) {
+        console.error("Failed to initialize Vite middleware:", e);
+        return null;
+      }
+    })();
+
+    app.use(async (req, res, next) => {
+      const vite = viteDevServer || (viteReadyPromise ? await viteReadyPromise : null);
+      if (vite) {
+        return vite.middlewares(req, res, next);
+      }
+      return next();
+    });
   }
 
   const getDistPath = (): string => {
@@ -568,9 +590,10 @@ async function startServer() {
         adminTemplate = fs.readFileSync(path.join(process.cwd(), 'index.html'), 'utf-8');
       }
 
-      if (viteDevServer) {
+      const activeVite = viteDevServer || (viteReadyPromise ? await viteReadyPromise : null);
+      if (activeVite) {
         try {
-          adminTemplate = await viteDevServer.transformIndexHtml(req.originalUrl, adminTemplate);
+          adminTemplate = await activeVite.transformIndexHtml(req.originalUrl, adminTemplate);
         } catch (_) {}
       }
 
@@ -607,9 +630,10 @@ async function startServer() {
 
     try {
 
-      if (viteDevServer) {
+      const activeVite = viteDevServer || (viteReadyPromise ? await viteReadyPromise : null);
+      if (activeVite) {
         try {
-          template = await viteDevServer.transformIndexHtml(req.originalUrl, template);
+          template = await activeVite.transformIndexHtml(req.originalUrl, template);
           // Inject a bulletproof fallback for React Refresh to prevent blank screen crashes
           // if the /@react-refresh virtual module fails to load due to middleware ordering.
           if (!template.includes('__vite_plugin_react_preamble_installed__') && !template.includes('@react-refresh')) {
@@ -822,11 +846,33 @@ async function startServer() {
 
   server.on('error', (err: any) => {
     if (err.code === 'EADDRINUSE') {
-      console.error(`[SERVER ERROR] Port ${PORT} is already in use. A dev server process may already be running on 0.0.0.0:${PORT}.`);
+      console.error(`[SERVER ERROR] Port ${PORT} is already in use. Exiting so process manager can recover cleanly.`);
+      process.exit(1);
     } else {
       console.error('[SERVER ERROR]', err);
     }
   });
+
+  let isShuttingDown = false;
+  const gracefulShutdown = async (signal: string) => {
+    if (isShuttingDown) return;
+    isShuttingDown = true;
+    const forceTimer = setTimeout(() => {
+      process.exit(0);
+    }, 1500);
+    forceTimer.unref();
+
+    try {
+      server.close();
+      if (viteDevServer && typeof viteDevServer.close === 'function') {
+        await viteDevServer.close();
+      }
+    } catch (_) {}
+    process.exit(0);
+  };
+
+  process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
+  process.on('SIGINT', () => gracefulShutdown('SIGINT'));
 }
 
 process.on('uncaughtException', (err) => {

@@ -1,8 +1,8 @@
 import fs from 'fs';
 import path from 'path';
 import { getSafeFirebaseConfig } from './seo/firebaseConfig';
-import { syncFromFirestore, mergeItemsByTimestamp } from './seo/sync';
-import { getField, stripHtml, getYoutubeThumbnail, getOgImageUrl, isBotUserAgent, optimizeImageUrl } from './seo/utils';
+import { syncFromFirestore, mergeItemsByTimestamp, mergeSettingsByTimestamp } from './seo/sync';
+import { getField, stripHtml, getYoutubeThumbnail, getOgImageUrl, isBotUserAgent, optimizeImageUrl, resolveSiteOgImage, resolveSiteFavicons, isExplicitWidescreenOgUrl, ensureAbsoluteUrl } from './seo/utils';
 import { getCleanCanonicalUrl, formatPageTitle } from './lib/seoUtils';
 import { resolveAppSlug, SLUG_ALIAS_MAP } from './lib/slugResolver';
 import { buildJsonLdSchema } from './seo/schemaBuilder';
@@ -44,7 +44,7 @@ const getStaticData = () => {
 
   const staticSettings = staticJsonData ? (staticJsonData.mockSettings || staticJsonData.settings || {}) : {};
   const backupSettings = backupData && backupData.settings ? backupData.settings : {};
-  const mergedSettings = { ...staticSettings, ...backupSettings };
+  const mergedSettings = mergeSettingsByTimestamp(staticSettings, backupSettings);
 
   const mergedVideos = (backupData && Array.isArray(backupData.videos) && backupData.videos.length > 0)
     ? backupData.videos
@@ -118,10 +118,9 @@ async function doFetchStoreData() {
   const rawStaticSettings = freshStatic.settings || freshStatic.mockSettings || {};
   const rawLiveSettings = liveData?.settings || {};
 
-  const mergedSettings = {
-    ...rawStaticSettings,
-    ...rawLiveSettings
-  };
+  const mergedSettings = Object.keys(rawLiveSettings).length > 0
+    ? mergeSettingsByTimestamp(rawStaticSettings, rawLiveSettings)
+    : { ...rawStaticSettings };
 
   // Guarantee arrays and custom SEO titles/descriptions are preserved
   if (!mergedSettings.developers || mergedSettings.developers.length === 0) {
@@ -247,24 +246,16 @@ export async function injectSeoTags(template: string, urlPath: string, hostUrl?:
   let description = getField(settings, 'seo_description') || getField(settings, 'meta_description', '');
   const keywords = getField(settings, 'seo_keywords', '');
 
-  const CLOUDINARY_ICON = 'https://res.cloudinary.com/diewalae4/image/upload/v1786624142/1000134293_sbicyb.png';
-  const rawLogoUrl = getField(settings, 'logo_url') || CLOUDINARY_ICON;
-  const rawFaviconSetting = getField(settings, 'favicon_url');
-  
-  const getFaviconWithSize = (url: string, size: number) => {
-    if (!url) return '';
-    if (url.includes('res.cloudinary.com') && url.includes('/upload/')) {
-      return url.replace(/\/upload\/(?:[a-zA-Z0-9_.,-]+\/)*(v\d+\/)/, `/upload/f_png,q_auto,w_${size},h_${size},c_fill/$1`);
-    }
-    return url;
-  };
-
-  const isCustomFavicon = rawFaviconSetting && !rawFaviconSetting.includes('1000134293_sbicyb.png');
-  const faviconIco = isCustomFavicon ? getFaviconWithSize(rawFaviconSetting, 32) : '/favicon.ico';
-  const favicon32 = isCustomFavicon ? getFaviconWithSize(rawFaviconSetting, 32) : '/favicon-32x32.png';
-  const favicon16 = isCustomFavicon ? getFaviconWithSize(rawFaviconSetting, 16) : '/favicon-16x16.png';
-  const favicon180 = isCustomFavicon ? getFaviconWithSize(rawFaviconSetting, 180) : '/apple-touch-icon.png';
-  const logoUrl = getFaviconWithSize(rawLogoUrl, 512);
+  const initialOrigin = 'https://www.rummydex.com';
+  const siteOgInfo = resolveSiteOgImage(settings, initialOrigin);
+  const siteFavicons = resolveSiteFavicons(settings, initialOrigin);
+  const faviconIco = siteFavicons.faviconIco;
+  const favicon32 = siteFavicons.favicon32;
+  const favicon16 = siteFavicons.favicon16;
+  const favicon48 = siteFavicons.favicon48;
+  const favicon180 = siteFavicons.favicon180;
+  const favicon192 = siteFavicons.favicon192;
+  const logoUrl = siteOgInfo.logoUrl;
 
   const cleanPath = urlPath.split('?')[0].split('#')[0].replace(/\/+$/, '') || '/';
   const cleanPathLower = cleanPath.toLowerCase();
@@ -671,32 +662,60 @@ export async function injectSeoTags(template: string, urlPath: string, hostUrl?:
     canonicalUrl = getCleanCanonicalUrl(customCanonicalUrl, canonicalPath);
   }
 
-  let pageOgImage = logoUrl;
-  const rawAppOg = targetApp ? getField(targetApp, 'og_image_url').trim() : '';
-  const rawAppIcon = targetApp ? (getField(targetApp, 'icon_url') || getField(targetApp, 'logo_url')).trim() : '';
-  const hasCustomAppOgImage = Boolean(targetApp && rawAppOg && rawAppOg !== rawAppIcon);
-  if (targetApp) {
-    pageOgImage = getField(targetApp, 'og_image_url') || getField(targetApp, 'icon_url') || getField(targetApp, 'logo_url') || logoUrl;
-  } else if (targetNews) {
-    pageOgImage = getField(targetNews, 'og_image_url') || getField(targetNews, 'image_url') || getField(targetNews, 'logo_url') || getField(targetNews, 'image') || logoUrl;
-  } else if (targetVideo) {
-    const ytThumb = getYoutubeThumbnail(getField(targetVideo, 'youtube_url') || getField(targetVideo, 'video_url') || getField(targetVideo, 'url'));
-    if (ytThumb) pageOgImage = ytThumb;
-  }
-
   let domain = 'https://www.rummydex.com';
   try {
     domain = canonicalUrl ? new URL(canonicalUrl).origin : 'https://www.rummydex.com';
   } catch (e) {}
-  
-  if (!pageOgImage) {
-    pageOgImage = logoUrl || `${domain}/logo.png`;
+
+  const resolvedSiteOg = domain === initialOrigin ? siteOgInfo : resolveSiteOgImage(settings, domain);
+  const resolvedLogoUrl = resolvedSiteOg.logoUrl || `${domain}/logo.png`;
+
+  let pageOgImage = resolvedSiteOg.url;
+  let pageOgWidth = resolvedSiteOg.width;
+  let pageOgHeight = resolvedSiteOg.height;
+
+  const rawAppOg = targetApp ? ensureAbsoluteUrl(getField(targetApp, 'og_image_url').trim(), domain) : '';
+  const rawAppIcon = targetApp ? ensureAbsoluteUrl((getField(targetApp, 'icon_url') || getField(targetApp, 'logo_url')).trim(), domain) : '';
+  const hasCustomAppWidescreenOg = Boolean(targetApp && isExplicitWidescreenOgUrl(rawAppOg));
+
+  if (targetApp) {
+    const rawTargetImg = rawAppOg || rawAppIcon || '';
+    if (rawTargetImg && !hasCustomAppWidescreenOg) {
+      pageOgImage = optimizeImageUrl(rawTargetImg, 512) || rawTargetImg;
+      pageOgWidth = 512;
+      pageOgHeight = 512;
+    } else if (rawTargetImg) {
+      pageOgImage = getOgImageUrl(rawTargetImg, domain, false);
+      pageOgWidth = 1200;
+      pageOgHeight = 630;
+    }
+  } else if (targetNews) {
+    const rawNewsImg = ensureAbsoluteUrl((
+      getField(targetNews, 'og_image_url') ||
+      getField(targetNews, 'image_url') ||
+      getField(targetNews, 'logo_url') ||
+      getField(targetNews, 'image')
+    ).trim(), domain);
+    if (rawNewsImg) {
+      pageOgImage = getOgImageUrl(rawNewsImg, domain, true);
+      pageOgWidth = 1200;
+      pageOgHeight = 630;
+    }
+  } else if (targetVideo) {
+    const rawVideoOg = ensureAbsoluteUrl(getField(targetVideo, 'og_image_url').trim() || getField(targetVideo, 'thumbnail_url').trim(), domain);
+    const ytThumb = getYoutubeThumbnail(getField(targetVideo, 'youtube_url') || getField(targetVideo, 'video_url') || getField(targetVideo, 'url'));
+    const chosenVideoImg = rawVideoOg || ytThumb;
+    if (chosenVideoImg) {
+      pageOgImage = chosenVideoImg.includes('img.youtube.com') ? chosenVideoImg : getOgImageUrl(chosenVideoImg, domain, false);
+      pageOgWidth = 1200;
+      pageOgHeight = 630;
+    }
   }
-  
-  if (targetApp && !hasCustomAppOgImage) {
-    pageOgImage = optimizeImageUrl(pageOgImage, 512) || pageOgImage;
-  } else {
-    pageOgImage = getOgImageUrl(pageOgImage, domain, pageType === 'news');
+
+  if (!pageOgImage) {
+    pageOgImage = resolvedLogoUrl;
+    pageOgWidth = 512;
+    pageOgHeight = 512;
   }
 
   // Generate full pre-rendered semantic HTML directly from database for all public catalog & detail pages
@@ -716,7 +735,10 @@ export async function injectSeoTags(template: string, urlPath: string, hostUrl?:
     title,
     description,
     url: canonicalUrl,
-    logoUrl,
+    logoUrl: resolvedLogoUrl,
+    primaryImageUrl: pageOgImage,
+    primaryImageWidth: pageOgWidth,
+    primaryImageHeight: pageOgHeight,
     siteTitle,
     app: targetApp,
     newsItem: targetNews,
@@ -732,6 +754,8 @@ export async function injectSeoTags(template: string, urlPath: string, hostUrl?:
     keywords,
     canonicalUrl,
     pageOgImage,
+    ogImageWidth: pageOgWidth,
+    ogImageHeight: pageOgHeight,
     siteTitle,
     targetApp,
     targetNews,
@@ -740,7 +764,9 @@ export async function injectSeoTags(template: string, urlPath: string, hostUrl?:
     faviconIco,
     favicon32,
     favicon16,
+    favicon48,
     favicon180,
+    favicon192,
     jsonLdSchema,
     isNotFound,
     isNoIndex: isNoIndexRoute,

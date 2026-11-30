@@ -1007,12 +1007,19 @@ export default defineConfig(({mode}) => {
       }
     },
     server: {
+      hmr: false,
+      ws: false,
       watch: {
         ignored: [
           '**/.data/**',
           '**/aiStudioBrain.json',
           '**/*.log',
-          '**/server_requests.log'
+          '**/server_requests.log',
+          '**/dist/**',
+          '**/public/data/**',
+          '**/api/**',
+          '**/functions/**',
+          '**/.git/**'
         ]
       }
     },

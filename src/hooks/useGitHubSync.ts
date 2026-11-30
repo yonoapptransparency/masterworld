@@ -4,7 +4,7 @@ import { auth, db, isFirebaseReal, handleFirestoreError, OperationType } from '.
 import { adminFetch, getValidAdminToken, loadSession } from '../services/adminAuthService';
 import { GitConfig, generateStaticDataFileCode, generateCommunityReviewsFileCode, commitFileToGitHub, commitMultiFilesToGitHub, encryptUrlIfNeeded, compileCanonicalApp, compileCanonicalNews, generateSecureVaultFile, sanitizePublicSettings } from '../lib/githubSync';
 import { getAesSecret, safeDecrypt, safeEncrypt } from '../lib/cryptoUtils';
-import { generateAllSitemaps, generateRobotsTxt, buildEdgeRouteManifest } from '../lib/sitemapGenerator';
+import { generateAllSitemaps, generateRobotsTxt, generateWebManifestJson, buildEdgeRouteManifest } from '../lib/sitemapGenerator';
 import { ensureDefaultSettings } from '../lib/defaultLegalContent';
 import { AppConfig, GlobalSettings, NewsItem, VideoItem } from '../types';
 import { getResolvedCommunityFirebaseConfig, parseFirestoreFields } from '../lib/communityFirebase';
@@ -420,6 +420,22 @@ export function useGitHubSync(
       targetSettings.banners = liveBackup.settings.banners;
     }
 
+    if (
+      stateSettings?.banner_scroll_seconds !== undefined &&
+      stateSettings?.banner_scroll_seconds !== '' &&
+      Number.isFinite(Number(stateSettings.banner_scroll_seconds)) &&
+      Number(stateSettings.banner_scroll_seconds) > 0
+    ) {
+      targetSettings.banner_scroll_seconds = Math.max(0.5, Math.min(30, Math.round(Number(stateSettings.banner_scroll_seconds) * 10) / 10));
+    } else if (
+      liveBackup?.settings?.banner_scroll_seconds !== undefined &&
+      liveBackup?.settings?.banner_scroll_seconds !== '' &&
+      Number.isFinite(Number(liveBackup.settings.banner_scroll_seconds)) &&
+      Number(liveBackup.settings.banner_scroll_seconds) > 0
+    ) {
+      targetSettings.banner_scroll_seconds = Math.max(0.5, Math.min(30, Math.round(Number(liveBackup.settings.banner_scroll_seconds) * 10) / 10));
+    }
+
     // Social links (Footer)
     if (stateSettings?.social_links && typeof stateSettings.social_links === 'object') {
       targetSettings.social_links = {
@@ -792,6 +808,9 @@ export function useGitHubSync(
 
         const robotsContent = generateRobotsTxt('https://www.rummydex.com');
         batchFileMap.set('public/robots.txt', robotsContent);
+
+        const webManifestContent = generateWebManifestJson(finalSettings, 'https://www.rummydex.com');
+        batchFileMap.set('public/site.webmanifest', webManifestContent);
       } catch (sitemapErr) {
         log(`GitHub Sync Warning: Could not auto-generate public XML sitemaps: ${(sitemapErr as any)?.message}`);
       }

@@ -62,7 +62,7 @@ export function getResolvedCloudinaryConfig(): CloudinaryConfig {
     cached.api_secret ||
     initialSettings.cloudinary_api_secret ||
     (import.meta.env?.VITE_CLOUDINARY_API_SECRET as string) ||
-    'wWlSk9OS905jDmR5YR6wlEK37sE'
+    ''
   ).trim();
 
   const upload_preset = (
@@ -85,10 +85,11 @@ async function generateSha1(str: string): Promise<string> {
  * Optimizes image for upload while strictly preserving natural aspect ratio 
  * and full clarity up to 2560px without destructive cropping or cut-off.
  */
-async function compressImageForUpload(file: File, maxDim = 2560, quality = 0.90): Promise<Blob> {
+async function compressImageForUpload(file: File, maxDim = 2560, quality = 0.90, preferredFormat?: 'webp' | 'png'): Promise<Blob> {
   return new Promise((resolve) => {
-    // If image is already an optimized WebP or small PNG under 500KB, keep untouched
-    if (file.size < 500 * 1024 && (file.type === 'image/webp' || file.type === 'image/png')) {
+    const keepPng = preferredFormat === 'png' || file.type === 'image/png';
+    // Keep optimized WebP (<500KB) or PNG logos (<1MB) completely untouched in their native pixel-perfect file
+    if ((file.size < 500 * 1024 && file.type === 'image/webp') || (file.size < 1024 * 1024 && file.type === 'image/png')) {
       resolve(file);
       return;
     }
@@ -122,8 +123,8 @@ async function compressImageForUpload(file: File, maxDim = 2560, quality = 0.90)
           (blob) => {
             resolve(blob || file);
           },
-          'image/webp',
-          quality
+          keepPng ? 'image/png' : 'image/webp',
+          keepPng ? undefined : quality
         );
       } else {
         resolve(file);
@@ -137,7 +138,7 @@ async function compressImageForUpload(file: File, maxDim = 2560, quality = 0.90)
   });
 }
 
-export default function ImageUpload({ value, defaultValue, onChange, name, placeholder, className }: ImageUploadProps) {
+export default function ImageUpload({ format, value, defaultValue, onChange, name, placeholder, className }: ImageUploadProps) {
   const [uploading, setUploading] = useState(false);
   const [convertingBase64, setConvertingBase64] = useState(false);
   const [internalValue, setInternalValue] = useState<string>(value !== undefined ? value : (defaultValue || ''));
@@ -209,42 +210,65 @@ export default function ImageUpload({ value, defaultValue, onChange, name, place
     const cfg = getResolvedCloudinaryConfig();
 
     try {
-      // 1. Maintain full resolution & high quality (up to 2560px, no cut-off)
-      const uploadPayload = await compressImageForUpload(file, 2560, 0.92);
+      // 1. Maintain full resolution & high quality (up to 2560px, no cut-off, preserving PNG format for logos)
+      const uploadPayload = await compressImageForUpload(file, 2560, 0.92, format);
+      const fallbackName = (format === 'png' || file.type === 'image/png') ? 'image.png' : 'image.webp';
 
-      // Tier 1: Direct Cloudinary Signed Upload with verified credentials (veqj16xh / rummydex_uploads)
-      if (cfg.cloud_name && cfg.api_key && cfg.api_secret) {
+      // Tier 1: Direct Cloudinary Signed Upload (prefers server-generated signature so secret stays server-side)
+      if (!uploadedUrl) {
         try {
-          const timestamp = Math.round(Date.now() / 1000);
-          const folder = 'rummydex_uploads';
-          const strToSign = `folder=${folder}&timestamp=${timestamp}${cfg.api_secret}`;
-          const signature = await generateSha1(strToSign);
+          let signedCloudName = cfg.cloud_name;
+          let signedApiKey = cfg.api_key;
+          let signedTimestamp = Math.round(Date.now() / 1000);
+          let signedFolder = 'rummydex_uploads';
+          let signedSignature = '';
 
-          const formData = new FormData();
-          formData.append('file', uploadPayload, file.name || 'image.webp');
-          formData.append('api_key', cfg.api_key);
-          formData.append('timestamp', String(timestamp));
-          formData.append('signature', signature);
-          formData.append('folder', folder);
-
-          const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-          const timeoutId = controller ? setTimeout(() => controller.abort(), 12000) : null;
-
-          const cRes = await fetch(`https://api.cloudinary.com/v1_1/${encodeURIComponent(cfg.cloud_name)}/image/upload`, {
-            method: 'POST',
-            body: formData,
-            signal: controller?.signal
-          });
-          if (timeoutId) clearTimeout(timeoutId);
-
-          if (cRes.ok) {
-            const cData = await cRes.json();
-            if (cData.secure_url) {
-              uploadedUrl = cData.secure_url;
-            }
+          if (cfg.cloud_name && cfg.api_key && cfg.api_secret) {
+            const strToSign = `folder=${signedFolder}&timestamp=${signedTimestamp}${cfg.api_secret}`;
+            signedSignature = await generateSha1(strToSign);
           } else {
-            const errData = await cRes.json().catch(() => ({}));
-            lastError = errData.error?.message || `Signed HTTP ${cRes.status}`;
+            try {
+              const sigRes = await adminFetch('/api/v1/admin/upload/signature');
+              if (sigRes.ok) {
+                const sigData = await sigRes.json();
+                if (sigData.signature && sigData.cloud_name && sigData.api_key) {
+                  signedCloudName = sigData.cloud_name;
+                  signedApiKey = sigData.api_key;
+                  signedTimestamp = sigData.timestamp;
+                  signedFolder = sigData.folder || 'rummydex_uploads';
+                  signedSignature = sigData.signature;
+                }
+              }
+            } catch (_) {}
+          }
+
+          if (signedCloudName && signedApiKey && signedSignature) {
+            const formData = new FormData();
+            formData.append('file', uploadPayload, file.name || fallbackName);
+            formData.append('api_key', signedApiKey);
+            formData.append('timestamp', String(signedTimestamp));
+            formData.append('signature', signedSignature);
+            formData.append('folder', signedFolder);
+
+            const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+            const timeoutId = controller ? setTimeout(() => controller.abort(), 12000) : null;
+
+            const cRes = await fetch(`https://api.cloudinary.com/v1_1/${encodeURIComponent(signedCloudName)}/image/upload`, {
+              method: 'POST',
+              body: formData,
+              signal: controller?.signal
+            });
+            if (timeoutId) clearTimeout(timeoutId);
+
+            if (cRes.ok) {
+              const cData = await cRes.json();
+              if (cData.secure_url) {
+                uploadedUrl = cData.secure_url;
+              }
+            } else {
+              const errData = await cRes.json().catch(() => ({}));
+              lastError = errData.error?.message || `Signed HTTP ${cRes.status}`;
+            }
           }
         } catch (cErr: any) {
           lastError = cErr?.message || 'Signed upload failed';

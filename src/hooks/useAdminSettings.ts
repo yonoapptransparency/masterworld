@@ -59,7 +59,15 @@ export const useAdminSettings = (settings: any, news: any[], videos: any[]) => {
   const [newsList, setNewsList] = useState<any[]>(() =>
     (Array.isArray(news) && news.length > 0 ? news : (mockNews || [])).map(normalizeAdminNewsItem)
   );
+  const normalizeScrollSec = (raw: any): number => {
+    const n = Number(raw);
+    if (!Number.isFinite(n) || n <= 0) return 1.2;
+    return Math.max(0.5, Math.min(30, Math.round(n * 10) / 10));
+  };
   const [banners, setBanners] = useState<any[]>(() => (settings?.banners || mockSettings?.banners || []));
+  const [bannerScrollSeconds, setBannerScrollSeconds] = useState<number>(() =>
+    normalizeScrollSec(settings?.banner_scroll_seconds ?? (mockSettings as any)?.banner_scroll_seconds)
+  );
   const [videosList, setVideosList] = useState<any[]>(() => (Array.isArray(videos) && videos.length > 0 ? videos : (mockVideos || [])));
   const [categoriesList, setCategoriesList] = useState<string[]>(() => (settings?.categories || mockSettings?.categories || []));
   const [quickLinksList, setQuickLinksList] = useState<any[]>(() => (settings?.quick_links || mockSettings?.quick_links || []));
@@ -98,6 +106,9 @@ export const useAdminSettings = (settings: any, news: any[], videos: any[]) => {
     if (settings && typeof settings === 'object') {
       if (Array.isArray(settings.banners)) {
         setBanners(settings.banners.filter((b: any) => !deletedBannerIdsRef.current.has(b.id)));
+      }
+      if (settings.banner_scroll_seconds !== undefined && Number.isFinite(Number(settings.banner_scroll_seconds)) && Number(settings.banner_scroll_seconds) > 0) {
+        setBannerScrollSeconds(normalizeScrollSec(settings.banner_scroll_seconds));
       }
       if (Array.isArray(settings.categories)) {
         setCategoriesList(settings.categories.filter((c: string) => !deletedCategoryNamesRef.current.has(c)));
@@ -393,6 +404,7 @@ export const useAdminSettings = (settings: any, news: any[], videos: any[]) => {
   return {
     newsList, setNewsList,
     banners, setBanners,
+    bannerScrollSeconds, setBannerScrollSeconds,
     videosList, setVideosList,
     categoriesList, setCategoriesList,
     quickLinksList, setQuickLinksList,
