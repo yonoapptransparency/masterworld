@@ -177,6 +177,19 @@ const getStaticData = () => {
   }
 };
 
+async function fetchWithTimeout(url: string, timeoutMs = 4500): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  if (typeof (timer as any).unref === 'function') {
+    (timer as any).unref();
+  }
+  try {
+    return await fetch(url, { signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export async function syncFromFirestore(): Promise<any> {
   const freshStatic = getStaticData();
   let fallbackData: any = {
@@ -198,10 +211,10 @@ export async function syncFromFirestore(): Promise<any> {
       const primaryDbId = (rawDb && rawDb.trim() !== '') ? rawDb.trim() : 'ai-studio-yonostore-886315a4-8b9f-4ff6-8986-a90ad172210a';
       let baseUrl = `https://firestore.googleapis.com/v1/projects/${config.projectId}/databases/${primaryDbId}/documents/store_data`;
 
-      let metaRes = await fetch(`${baseUrl}/apps_meta${apiKeyParam}`);
+      let metaRes = await fetchWithTimeout(`${baseUrl}/apps_meta${apiKeyParam}`, 4500);
       if (metaRes.status === 404 && primaryDbId !== '(default)') {
         baseUrl = `https://firestore.googleapis.com/v1/projects/${config.projectId}/databases/(default)/documents/store_data`;
-        metaRes = await fetch(`${baseUrl}/apps_meta${apiKeyParam}`);
+        metaRes = await fetchWithTimeout(`${baseUrl}/apps_meta${apiKeyParam}`, 4500);
       }
       let numChunks = 1;
       let expectedCount = 0;
@@ -222,7 +235,7 @@ export async function syncFromFirestore(): Promise<any> {
       const chunkFetches = [];
       for (let i = 0; i < chunksToProbe; i++) {
         chunkFetches.push(
-          fetch(`${baseUrl}/apps_chunk_${i}${apiKeyParam}`)
+          fetchWithTimeout(`${baseUrl}/apps_chunk_${i}${apiKeyParam}`, 4500)
             .then(r => r.ok ? r.json() : null)
             .catch(() => null)
         );
@@ -242,9 +255,9 @@ export async function syncFromFirestore(): Promise<any> {
       }
 
       const [settingsRes, newsRes, videosRes] = await Promise.all([
-        fetch(`${baseUrl}/public_settings${apiKeyParam}`).then(r => r.ok ? r.json() : null).catch(() => null),
-        fetch(`${baseUrl}/news${apiKeyParam}`).then(r => r.ok ? r.json() : null).catch(() => null),
-        fetch(`${baseUrl}/videos${apiKeyParam}`).then(r => r.ok ? r.json() : null).catch(() => null)
+        fetchWithTimeout(`${baseUrl}/public_settings${apiKeyParam}`, 4500).then(r => r.ok ? r.json() : null).catch(() => null),
+        fetchWithTimeout(`${baseUrl}/news${apiKeyParam}`, 4500).then(r => r.ok ? r.json() : null).catch(() => null),
+        fetchWithTimeout(`${baseUrl}/videos${apiKeyParam}`, 4500).then(r => r.ok ? r.json() : null).catch(() => null)
       ]);
 
       const remoteSettings = settingsRes?.fields ? parseFirestoreDoc(settingsRes.fields) : {};
@@ -270,15 +283,13 @@ export async function syncFromFirestore(): Promise<any> {
         
         // Never overwrite public_backup.json if mergedApps is incomplete or has lost apps
         if (mergedApps.length >= minFullCatalogThreshold) {
-          try {
-            fs.writeFileSync(publicBackupPath, JSON.stringify(result, null, 2), 'utf8');
-          } catch (e) {}
+          fs.promises.writeFile(publicBackupPath, JSON.stringify(result, null, 2), 'utf8').catch(() => {});
         }
         return result;
       }
     }
   } catch (restErr) {
-    // REST API failed, return fallbackData
+    // REST API failed or timed out, return fallbackData
   }
 
   return fallbackData;

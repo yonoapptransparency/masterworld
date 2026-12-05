@@ -10,21 +10,21 @@ export const KEY_STAGED_REVIEWS = 'rummydex_ai_staged_reviews';
 export const DEFAULT_DIRECTIVES: BrainMemoryDirective[] = [
   {
     id: 'dir_1',
-    rule: 'Never sound robotic or like marketing copy. Write like regular, authentic everyday people on Play Store, Amazon, Flipkart, and YouTube.',
+    rule: 'Never sound like AI or promotional copy. Write like real everyday mobile users with varied short and medium lengths, casual phrasing, and zero marketing clichés.',
     category: 'persona',
     createdAt: new Date().toISOString(),
     active: true
   },
   {
     id: 'dir_2',
-    rule: 'Deep app understanding: talk about what the app actually provides, its real features, modes, rewards, FAQs, and everyday usefulness stored on our website.',
+    rule: 'Keep feedback genuine and balanced: include realistic everyday experiences AND real problems humans report (OTP/login delay, mobile data lag, popup banners, update glitches, slow support reply) matching the star rating.',
     category: 'topic',
     createdAt: new Date().toISOString(),
     active: true
   },
   {
     id: 'dir_3',
-    rule: 'Zero repetitive templates: never repeat stock phrases about battery drain, dark mode, or low RAM across multiple comments. Every comment must have a unique human angle.',
+    rule: 'Zero repetitive templates: never recite version numbers, file sizes, or brochure feature lists. Every comment must sound like a different ordinary person typing on their phone.',
     category: 'general',
     createdAt: new Date().toISOString(),
     active: true
@@ -40,14 +40,14 @@ export const DEFAULT_DIRECTIVES: BrainMemoryDirective[] = [
 
 export const DEFAULT_STUDIO_CONFIG: StudioConfig = {
   apiKey: '',
-  model: 'gemini-3.8-flash',
+  model: 'gemini-4-hydrogen',
   reviewsPerApp: 2,
   dateMode: 'today_and_yesterday',
   ratingMix: 'auto_app_rating',
   languageTone: 'all_rounder_standard',
   platformStyle: 'smart_multi_platform',
   likesMode: 'subtle_1_2',
-  customTopic: 'What the app provides, real features, user value, and authentic experience',
+  customTopic: 'Genuine everyday human experiences including real user issues, mixed feedback, and casual comments',
   publishMode: 'wait_approve',
   activeSessionDirective: ''
 };
@@ -59,20 +59,30 @@ export function sanitizeApiKey(rawKey?: string): string {
 }
 
 export function sanitizeModelId(rawModel?: string): string {
-  const m = String(rawModel || '').trim().replace(/^models\//, '');
-  if (!m) return 'gemini-3.8-flash';
-  // Google retired gemini-2.5-flash, gemini-2.0-flash, and gemini-1.5-flash for new users in favor of gemini-3.8-flash
+  const m = String(rawModel || '').trim().replace(/^models\//i, '');
+  if (!m) return 'gemini-4-hydrogen';
+  const lower = m.toLowerCase();
   if (
-    m === 'gemini-2.5-flash' ||
-    m === 'gemini-2.5-flash-preview' ||
-    m === 'gemini-2.0-flash' ||
-    m === 'gemini-2.0-flash-exp' ||
-    m === 'gemini-1.5-flash' ||
-    m === 'gemini-1.5-pro'
+    lower === 'gemini-3.8-flash' ||
+    lower === 'gemini-3.7-flash' ||
+    lower === 'gemini-2.5-flash' ||
+    lower === 'gemini-2.5-flash-preview' ||
+    lower === 'gemini-2.0-flash' ||
+    lower === 'gemini-2.0-flash-exp' ||
+    lower === 'gemini-2.0-flash-thinking' ||
+    lower === 'gemini-2.0-pro' ||
+    lower === 'gemini-1.5-flash' ||
+    lower === 'gemini-1.5-pro' ||
+    lower === 'gemini-pro'
   ) {
-    return 'gemini-3.8-flash';
+    return 'gemini-4-hydrogen';
   }
-  if (m === 'gemini-2.5-flash-lite') {
+  if (
+    lower === 'gemini-2.5-flash-lite' ||
+    lower === 'gemini-3.8-flash-lite' ||
+    lower === 'gemini-3.6-flash' ||
+    lower === 'gemini-flash-lite-latest'
+  ) {
     return 'gemini-3.1-flash-lite';
   }
   return m;
@@ -351,7 +361,10 @@ export async function loadStudioConfigFromCloud(): Promise<{ config: Partial<Stu
         if (cfg.ratingMix) cleanResult.ratingMix = cfg.ratingMix;
         if (cfg.likesMode) cleanResult.likesMode = cfg.likesMode;
         if (cfg.publishMode) cleanResult.publishMode = cfg.publishMode;
-        if (typeof cfg.activeSessionDirective === 'string' && cfg.activeSessionDirective.trim()) {
+        if (typeof cfg.customTopic === 'string' && cfg.customTopic.trim()) {
+          cleanResult.customTopic = cfg.customTopic;
+        }
+        if (typeof cfg.activeSessionDirective === 'string') {
           cleanResult.activeSessionDirective = cfg.activeSessionDirective;
         }
         return { config: cleanResult, hasServerKey };
@@ -381,13 +394,151 @@ export async function loadStudioConfigFromCloud(): Promise<{ config: Partial<Stu
         if (parsed.platformStyle) cleanResult.platformStyle = parsed.platformStyle;
         if (parsed.dateMode) cleanResult.dateMode = parsed.dateMode;
         if (parsed.ratingMix) cleanResult.ratingMix = parsed.ratingMix;
+        if (parsed.likesMode) cleanResult.likesMode = parsed.likesMode;
         if (parsed.publishMode) cleanResult.publishMode = parsed.publishMode;
-        if (parsed.activeSessionDirective) cleanResult.activeSessionDirective = parsed.activeSessionDirective;
+        if (typeof parsed.customTopic === 'string' && parsed.customTopic.trim()) {
+          cleanResult.customTopic = parsed.customTopic;
+        }
+        if (typeof parsed.activeSessionDirective === 'string') {
+          cleanResult.activeSessionDirective = parsed.activeSessionDirective;
+        }
         return { config: cleanResult, hasServerKey: false };
       }
     }
   } catch (e) {
     console.warn('[AI Studio] Cloud config load error:', e);
+  }
+  return null;
+}
+
+/**
+ * Single atomic mount loader: fetches directives, studio config, and server-key status
+ * in ONE request to `/api/v1/admin/community/aistudio-settings` (falling back to
+ * Firestore if running on a stateless edge host).
+ */
+export async function loadStudioBrainFromCloud(): Promise<{
+  directives: BrainMemoryDirective[] | null;
+  config: Partial<StudioConfig>;
+  hasServerKey: boolean;
+} | null> {
+  let hasServerKey = false;
+  let directives: BrainMemoryDirective[] | null = null;
+  const cleanConfig: Partial<StudioConfig> = {};
+  let gotServerData = false;
+  let isStatelessEdge = false;
+
+  try {
+    const res = await adminFetch('/api/v1/admin/community/aistudio-settings');
+    if (res.ok) {
+      const json = await res.json();
+      const data = json?.data;
+      if (data && typeof data === 'object') {
+        gotServerData = true;
+        isStatelessEdge = Boolean(data.statelessEdge);
+        const cfg = data.config || {};
+        const cleanServerKey = sanitizeApiKey(cfg?.apiKey);
+        hasServerKey = Boolean(cleanServerKey || data.hasServerKey);
+
+        if (Array.isArray(data.directives) && data.directives.length > 0) {
+          directives = data.directives
+            .map((d: any, idx: number) => ({
+              id: String(d.id || `dir_${idx}`),
+              rule: String(d.rule || ''),
+              category: (d.category || 'general') as any,
+              createdAt: String(d.createdAt || new Date().toISOString()),
+              active: Boolean(d.active !== false)
+            }))
+            .filter((d: BrainMemoryDirective) => Boolean(d.rule));
+          try {
+            localStorage.setItem(KEY_STORE_BRAIN_DIRECTIVES, JSON.stringify(directives));
+          } catch (_) {}
+        }
+
+        if (!isStatelessEdge) {
+          if (cleanServerKey) cleanConfig.apiKey = cleanServerKey;
+          if (cfg.model && String(cfg.model).trim()) {
+            cleanConfig.model = sanitizeModelId(String(cfg.model).trim());
+          }
+          if (typeof cfg.reviewsPerApp === 'number' && cfg.reviewsPerApp > 0) {
+            cleanConfig.reviewsPerApp = cfg.reviewsPerApp;
+          }
+          if (cfg.languageTone) cleanConfig.languageTone = cfg.languageTone;
+          if (cfg.platformStyle) cleanConfig.platformStyle = cfg.platformStyle;
+          if (cfg.dateMode) cleanConfig.dateMode = cfg.dateMode;
+          if (cfg.ratingMix) cleanConfig.ratingMix = cfg.ratingMix;
+          if (cfg.likesMode) cleanConfig.likesMode = cfg.likesMode;
+          if (cfg.publishMode) cleanConfig.publishMode = cfg.publishMode;
+          if (typeof cfg.customTopic === 'string' && cfg.customTopic.trim()) {
+            cleanConfig.customTopic = cfg.customTopic;
+          }
+          if (typeof cfg.activeSessionDirective === 'string') {
+            cleanConfig.activeSessionDirective = cfg.activeSessionDirective;
+          }
+          return { directives, config: cleanConfig, hasServerKey };
+        }
+      }
+    }
+  } catch (_) {}
+
+  // If Express backend wasn't reachable or we are on stateless Cloudflare Edge, hydrate config/directives directly from Firestore (no duplicate API call)
+  try {
+    const { getResolvedCommunityFirebaseConfig, parseFirestoreFields } = await import('../../../lib/communityFirebase');
+    const cfg = getResolvedCommunityFirebaseConfig();
+    if (cfg && cfg.apiKey && cfg.projectId) {
+      const base = `https://firestore.googleapis.com/v1/projects/${cfg.projectId}/databases/(default)/documents/community_store`;
+      const [dirRes, cfgRes] = await Promise.all([
+        directives ? Promise.resolve(null) : fetch(`${base}/ai_studio_brain?key=${cfg.apiKey}`).catch(() => null),
+        fetch(`${base}/ai_studio_config?key=${cfg.apiKey}`).catch(() => null)
+      ]);
+      if (dirRes && dirRes.ok) {
+        const json = await dirRes.json().catch(() => null);
+        if (json?.fields) {
+          const parsed = parseFirestoreFields(json.fields);
+          if (Array.isArray(parsed?.directives) && parsed.directives.length > 0) {
+            directives = parsed.directives
+              .map((d: any, idx: number) => ({
+                id: String(d.id || `dir_${idx}`),
+                rule: String(d.rule || ''),
+                category: (d.category || 'general') as any,
+                createdAt: String(d.createdAt || new Date().toISOString()),
+                active: Boolean(d.active !== false)
+              }))
+              .filter((d: BrainMemoryDirective) => Boolean(d.rule));
+          }
+        }
+      }
+      if (cfgRes && cfgRes.ok) {
+        const json = await cfgRes.json().catch(() => null);
+        if (json?.fields) {
+          const parsed = parseFirestoreFields(json.fields);
+          if (parsed) {
+            if (parsed.model && String(parsed.model).trim()) {
+              cleanConfig.model = sanitizeModelId(String(parsed.model).trim());
+            }
+            if (parsed.reviewsPerApp) cleanConfig.reviewsPerApp = Number(parsed.reviewsPerApp) || 2;
+            if (parsed.languageTone) cleanConfig.languageTone = parsed.languageTone;
+            if (parsed.platformStyle) cleanConfig.platformStyle = parsed.platformStyle;
+            if (parsed.dateMode) cleanConfig.dateMode = parsed.dateMode;
+            if (parsed.ratingMix) cleanConfig.ratingMix = parsed.ratingMix;
+            if (parsed.likesMode) cleanConfig.likesMode = parsed.likesMode;
+            if (parsed.publishMode) cleanConfig.publishMode = parsed.publishMode;
+            if (typeof parsed.customTopic === 'string' && parsed.customTopic.trim()) {
+              cleanConfig.customTopic = parsed.customTopic;
+            }
+            if (typeof parsed.activeSessionDirective === 'string') {
+              cleanConfig.activeSessionDirective = parsed.activeSessionDirective;
+            }
+          }
+        }
+      }
+    }
+    if (gotServerData || directives || Object.keys(cleanConfig).length > 0) {
+      return { directives, config: cleanConfig, hasServerKey };
+    }
+  } catch (_) {
+    if (gotServerData) {
+      return { directives, config: cleanConfig, hasServerKey };
+    }
   }
   return null;
 }
@@ -405,7 +556,7 @@ export function loadChatHistory(): ChatMessage[] {
     {
       id: 'welcome',
       sender: 'assistant',
-      text: 'Namaste! I am your AI Review Studio Brain. I remember our full conversation and inspect every app’s complete profile (what it provides, features, FAQs, rewards, and related videos) to write 100% authentic human comments in Play Store, Amazon/Flipkart, YouTube, or Community style. Tell me how you want the comments built today!',
+      text: 'Namaste! I am your AI Review Studio assistant. I read each app’s details and remember our chat to generate genuine, unpolished human comments — mixing casual feedback with realistic everyday issues (like OTP delays, lag on mobile data, or popup complaints) so reviews never look AI-generated. Tell me what style or mix you want today!',
       timestamp: new Date().toISOString()
     }
   ];

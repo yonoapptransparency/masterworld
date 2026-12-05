@@ -1040,7 +1040,7 @@ export function getCachedLiveReviews(appId?: string, appSlug?: string): ReviewFe
           helpful_count: Number(r.helpful_count) || 0,
           reported: Boolean(r.reported),
           report_count: Number(r.report_count) || 0,
-          source: r.source || 'community',
+          source: r.source === 'google' ? 'google' : 'community',
           isPinned: Boolean(r.isPinned),
           adminReply: r.adminReply || null
         };
@@ -1102,7 +1102,7 @@ export function getCachedLiveReviews(appId?: string, appSlug?: string): ReviewFe
           helpful_count: Number(r.helpful_count) || 0,
           reported: Boolean(r.reported),
           report_count: Number(r.report_count) || 0,
-          source: r.source || 'community',
+          source: r.source === 'google' ? 'google' : 'community',
           isPinned: Boolean(r.isPinned),
           adminReply: r.adminReply || null
         };
@@ -1358,7 +1358,7 @@ export async function fetchLiveReviews(options: {
       helpful_count: Number(r.helpful_count) || 0,
       reported: Boolean(r.reported),
       report_count: Number(r.report_count) || 0,
-      source: r.source || 'community',
+      source: r.source === 'google' ? 'google' : 'community',
       isPinned: Boolean(r.isPinned),
       adminReply: r.adminReply || null
     }));
@@ -3432,24 +3432,29 @@ export async function createAdminReviewItemsBatch(
 ): Promise<AdminReviewItem[]> {
   if (!Array.isArray(reviewsData) || reviewsData.length === 0) return [];
 
-  const finalReviews: AdminReviewItem[] = reviewsData.map((reviewData, idx) => {
+  const finalReviews: AdminReviewItem[] = reviewsData.map((reviewData) => {
     const identity = resolveCanonicalAppIdentity(reviewData.appId, reviewData.appSlug, reviewData.appName);
-    const reviewId = reviewData.id || `rev_${Date.now()}_${Math.random().toString(36).substring(2, 7)}_${idx}`;
+    const ts = reviewData.timestamp || new Date().toISOString();
+    const parsedMs = Date.parse(ts);
+    const idBaseMs = Number.isFinite(parsedMs) && parsedMs > 0 ? parsedMs : Date.now();
+    const reviewId =
+      reviewData.id ||
+      `rev_${idBaseMs + Math.floor(Math.random() * 997)}_${Math.random().toString(36).substring(2, 10)}`;
     return {
       id: reviewId,
       appId: identity.idKey || reviewData.appId || '',
       appSlug: identity.slugKey || reviewData.appSlug || '',
       appName: identity.displayName || reviewData.appName || '',
-      userName: reviewData.userName || 'Verified Player',
+      userName: reviewData.userName || 'Player',
       rating: Math.max(1, Math.min(5, Math.round(Number(reviewData.rating) || 5))),
       reviewText: reviewData.reviewText || '',
-      timestamp: reviewData.timestamp || new Date().toISOString(),
+      timestamp: ts,
       status: reviewData.status || 'published',
       helpful_count: Number(reviewData.helpful_count) || 0,
       isPinned: Boolean(reviewData.isPinned),
       reported: false,
       report_count: 0,
-      source: reviewData.source || 'ai_generated',
+      source: reviewData.source === 'google' ? 'google' : 'community',
       adminReply: reviewData.adminReply || null
     };
   });
@@ -3466,6 +3471,9 @@ export async function createAdminReviewItemsBatch(
     applyAtomicDeltaOnReviewAdded(rev);
   }
 
+  let firestoreSuccessCount = 0;
+  let serverSyncOk = false;
+
   // 2. Reliable concurrent chunked writes to live rummydexcommunity/reviews in Firestore (concurrency 6)
   try {
     const cfg = getResolvedCommunityFirebaseConfig();
@@ -3473,15 +3481,15 @@ export async function createAdminReviewItemsBatch(
       const CHUNK = 6;
       for (let i = 0; i < finalReviews.length; i += CHUNK) {
         const slice = finalReviews.slice(i, i + CHUNK);
-        await Promise.allSettled(
+        const results = await Promise.allSettled(
           slice.map(async rev => {
             const fields = convertToFirestoreFields({
               ...rev,
               created_at: rev.timestamp,
-              updated_at: new Date().toISOString()
+              updated_at: rev.timestamp
             });
             const url = `https://firestore.googleapis.com/v1/projects/${cfg.projectId}/databases/(default)/documents/reviews?documentId=${encodeURIComponent(rev.id)}&key=${encodeURIComponent(cfg.apiKey)}`;
-            await firestoreFetchWithRetry(
+            const res = await firestoreFetchWithRetry(
               url,
               {
                 method: 'POST',
@@ -3490,23 +3498,37 @@ export async function createAdminReviewItemsBatch(
               },
               { retries: 2, timeoutMs: 10000 }
             );
+            return res.ok;
           })
         );
+        for (const r of results) {
+          if (r.status === 'fulfilled' && r.value) {
+            firestoreSuccessCount++;
+          }
+        }
       }
     }
   } catch (err) {
     console.warn('[communityFirebase] createAdminReviewItemsBatch Firestore notice:', err);
   }
 
-  // 3. Single batch POST to Express backend server to keep server RAM cache synced
+  // 3. Single batch POST to Express backend server to keep server RAM cache & snapshot synced
   if (typeof window !== 'undefined') {
     try {
-      await safeAdminFetch('/api/v1/admin/community/reviews/batch-create', {
+      const srvRes = await safeAdminFetch('/api/v1/admin/community/reviews/batch-create', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ reviews: finalReviews })
       });
+      if (srvRes && srvRes.ok) {
+        const srvJson = await srvRes.json().catch(() => null);
+        serverSyncOk = Boolean(srvJson?.success);
+      }
     } catch (_) {}
+  }
+
+  if (firestoreSuccessCount === 0 && !serverSyncOk) {
+    throw new Error('Could not persist reviews to Firestore or backend server. Check your connection and admin login.');
   }
 
   return finalReviews;

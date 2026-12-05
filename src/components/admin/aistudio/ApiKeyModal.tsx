@@ -1,12 +1,22 @@
 import React, { useState, useEffect } from 'react';
-import { Key, X, ExternalLink, ShieldCheck, RefreshCw, Eye, EyeOff, CheckCircle2, AlertTriangle } from 'lucide-react';
-import { StudioConfig } from './types';
+import {
+  Key,
+  X,
+  ExternalLink,
+  RefreshCw,
+  Eye,
+  EyeOff,
+  CheckCircle2,
+  AlertTriangle,
+  Server
+} from 'lucide-react';
+import { StudioConfig, AiConnectionStatus } from './types';
 import { adminFetch } from '../../../services/adminAuthService';
 
 export const PRESET_GEMINI_MODELS = [
-  { id: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash (gemini-3.8-flash — Fastest & Latest Free Tier)' },
-  { id: 'gemini-3.1-flash-lite', label: 'Gemini 3.1 Flash Lite (gemini-3.1-flash-lite — Ultra-Low Quota & Speed)' },
-  { id: 'gemini-flash-latest', label: 'Gemini Flash Latest (gemini-flash-latest — Auto-Updated Flash)' }
+  { id: 'gemini-4-hydrogen', label: 'Gemini 4 Flash (Default)' },
+  { id: 'gemini-3.1-flash-lite', label: 'Gemini 3.1 Flash Lite (Low Quota)' },
+  { id: 'gemini-flash-latest', label: 'Gemini Flash Latest (Auto)' }
 ];
 
 const PRESET_IDS = PRESET_GEMINI_MODELS.map(m => m.id);
@@ -15,9 +25,11 @@ interface ApiKeyModalProps {
   isOpen: boolean;
   onClose: () => void;
   config: StudioConfig;
+  hasServerKey?: boolean;
+  aiStatus?: AiConnectionStatus;
   onSaveConfig: (
     newConfig: Partial<StudioConfig>,
-    verifiedStatus?: { status: 'connected' | 'disconnected' | 'testing'; model: string; latencyMs?: number }
+    options?: { clearKey?: boolean; serverHasKey?: boolean }
   ) => void;
 }
 
@@ -25,16 +37,18 @@ export const ApiKeyModal: React.FC<ApiKeyModalProps> = ({
   isOpen,
   onClose,
   config,
+  hasServerKey = false,
+  aiStatus,
   onSaveConfig
 }) => {
   const [apiKeyInput, setApiKeyInput] = useState(config.apiKey || '');
   const [showKey, setShowKey] = useState(false);
   const [selectedPreset, setSelectedPreset] = useState<string>(() => {
-    const m = config.model || 'gemini-3.8-flash';
+    const m = config.model || 'gemini-4-hydrogen';
     return PRESET_IDS.includes(m) ? m : 'custom';
   });
   const [customModelInput, setCustomModelInput] = useState(() => {
-    const m = config.model || 'gemini-3.8-flash';
+    const m = config.model || 'gemini-4-hydrogen';
     return PRESET_IDS.includes(m) ? '' : m;
   });
   const [testStatus, setTestStatus] = useState<'idle' | 'testing' | 'success' | 'error'>('idle');
@@ -42,11 +56,10 @@ export const ApiKeyModal: React.FC<ApiKeyModalProps> = ({
   const [testLatency, setTestLatency] = useState<number | null>(null);
   const [isSaving, setIsSaving] = useState(false);
 
-  // Sync modal inputs whenever modal opens or config changes externally
   useEffect(() => {
     if (isOpen) {
       setApiKeyInput(config.apiKey || '');
-      const m = config.model || 'gemini-3.8-flash';
+      const m = config.model || 'gemini-4-hydrogen';
       if (PRESET_IDS.includes(m)) {
         setSelectedPreset(m);
         setCustomModelInput('');
@@ -64,20 +77,20 @@ export const ApiKeyModal: React.FC<ApiKeyModalProps> = ({
 
   const activeModelName =
     selectedPreset === 'custom'
-      ? customModelInput.trim() || 'gemini-3.8-flash'
+      ? customModelInput.trim() || 'gemini-4-hydrogen'
       : selectedPreset;
 
-  const runLiveVerification = async (keyToTest: string, modelToTest: string): Promise<{
+  const runLiveVerification = async (
+    keyToTest: string,
+    modelToTest: string
+  ): Promise<{
     ok: boolean;
     modelUsed: string;
-    latencyMs: number;
+    latencyMs?: number;
     message: string;
   }> => {
-    const startTime = performance.now();
-
-    // 1. Try server verification with a strict 6s timeout
     const srvController = new AbortController();
-    const srvTimer = setTimeout(() => srvController.abort(), 6000);
+    const srvTimer = setTimeout(() => srvController.abort(), 12000);
     try {
       const srvRes = await adminFetch('/api/v1/admin/community/aistudio-gemini', {
         method: 'POST',
@@ -92,84 +105,46 @@ export const ApiKeyModal: React.FC<ApiKeyModalProps> = ({
       clearTimeout(srvTimer);
 
       const srvData = await srvRes.json().catch(() => ({}));
+      const latency = typeof srvData.latencyMs === 'number' ? srvData.latencyMs : undefined;
       if (srvRes.ok && srvData.success) {
-        const latency = srvData.latencyMs || Math.round(performance.now() - startTime);
         const resolvedModel = srvData.model || modelToTest;
         return {
           ok: true,
           modelUsed: resolvedModel,
           latencyMs: latency,
-          message: `Verified ${resolvedModel} (${latency}ms) — AI Connected & Ready.`
+          message: `Verified ${resolvedModel}${latency !== undefined ? ` (${latency}ms)` : ''} — Live & Ready.`
         };
       }
-      if (srvData.error && !keyToTest) {
-        return {
-          ok: false,
-          modelUsed: modelToTest,
-          latencyMs: Math.round(performance.now() - startTime),
-          message: srvData.error
-        };
-      }
-    } catch (_) {
-      clearTimeout(srvTimer);
-    }
-
-    if (!keyToTest) {
       return {
         ok: false,
-        modelUsed: modelToTest,
-        latencyMs: 0,
-        message: 'Please paste your Google Gemini API key.'
-      };
-    }
-
-    // 2. Instant zero-quota browser verification via /v1beta/models discovery (~120ms)
-    const listController = new AbortController();
-    const listTimer = setTimeout(() => listController.abort(), 4500);
-    try {
-      const listRes = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models?pageSize=100&key=${encodeURIComponent(keyToTest)}`,
-        { method: 'GET', signal: listController.signal }
-      );
-      clearTimeout(listTimer);
-      const latencyMs = Math.round(performance.now() - startTime);
-
-      if (!listRes.ok) {
-        const errData = await listRes.json().catch(() => ({}));
-        throw new Error(errData?.error?.message || `HTTP ${listRes.status}`);
-      }
-
-      const resolvedModel =
-        modelToTest === 'gemini-2.5-flash' || modelToTest === 'gemini-2.0-flash'
-          ? 'gemini-3.8-flash'
-          : modelToTest || 'gemini-3.8-flash';
-
-      return {
-        ok: true,
-        modelUsed: resolvedModel,
-        latencyMs,
-        message: `Verified ${resolvedModel} (${latencyMs}ms) — AI Connected & Ready.`
+        modelUsed: srvData.model || modelToTest,
+        latencyMs: latency,
+        message: srvData.error || `Verification failed (HTTP ${srvRes.status}).`
       };
     } catch (err: any) {
-      clearTimeout(listTimer);
-      throw new Error(err?.message || 'Unable to verify API key.');
+      clearTimeout(srvTimer);
+      throw new Error(
+        err?.name === 'AbortError'
+          ? 'Connection test timed out. Try again or switch to gemini-3.1-flash-lite.'
+          : err?.message || 'Unable to verify API key on server.'
+      );
     }
   };
 
   const handleTestKey = async () => {
     const keyToTest = apiKeyInput.trim();
-    if (!keyToTest) {
+    if (!keyToTest && !hasServerKey) {
       setTestStatus('error');
-      setTestMessage('Please enter your Google Gemini API key first.');
+      setTestMessage('Paste a Google Gemini API key (AIzaSy...) first.');
       return;
     }
     setTestStatus('testing');
-    setTestMessage(`Testing live connection with "${activeModelName}"...`);
+    setTestMessage(`Testing "${activeModelName}" on backend...`);
     setTestLatency(null);
 
     try {
       const result = await runLiveVerification(keyToTest, activeModelName);
-      setTestLatency(result.latencyMs);
+      setTestLatency(result.latencyMs ?? null);
       if (result.ok) {
         setTestStatus('success');
         setTestMessage(result.message);
@@ -179,78 +154,123 @@ export const ApiKeyModal: React.FC<ApiKeyModalProps> = ({
       }
     } catch (err: any) {
       setTestStatus('error');
-      setTestMessage(`Connection failed: ${err.message}`);
+      setTestMessage(err.message);
     }
   };
 
   const handleSave = async () => {
     const cleanKey = apiKeyInput.trim();
     setIsSaving(true);
+    let serverHasKey = hasServerKey;
 
-    // Fire server persistence in background with timeout so UI never hangs
-    adminFetch('/api/v1/admin/community/aistudio-settings', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        clearKey: cleanKey === '',
-        config: {
-          apiKey: cleanKey,
-          model: activeModelName
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 6000);
+    try {
+      const res = await adminFetch('/api/v1/admin/community/aistudio-settings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          clearKey: cleanKey === '',
+          config: {
+            apiKey: cleanKey,
+            model: activeModelName
+          }
+        }),
+        signal: controller.signal
+      });
+      clearTimeout(timer);
+      if (res.ok) {
+        const json = await res.json().catch(() => null);
+        if (typeof json?.hasServerKey === 'boolean') {
+          serverHasKey = json.hasServerKey;
         }
-      })
-    }).catch(() => {});
-
-    if (cleanKey) {
-      // Save immediately to state & localStorage, and let parent verify in background
-      onSaveConfig(
-        {
-          apiKey: cleanKey,
-          model: activeModelName
-        },
-        {
-          status: 'connected',
-          model: activeModelName
-        }
-      );
-    } else {
-      onSaveConfig(
-        {
-          apiKey: '',
-          model: activeModelName
-        },
-        {
-          status: 'disconnected',
-          model: activeModelName
-        }
-      );
+      }
+    } catch (_) {
+      clearTimeout(timer);
     }
+
+    onSaveConfig(
+      {
+        apiKey: cleanKey,
+        model: activeModelName
+      },
+      {
+        clearKey: cleanKey === '',
+        serverHasKey
+      }
+    );
 
     setIsSaving(false);
     onClose();
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
-      <div className="bg-slate-900 border border-slate-800 rounded-2xl max-w-md w-full p-4 sm:p-5 space-y-4 shadow-2xl">
-        <div className="flex items-center justify-between border-b border-slate-800 pb-3">
-          <div className="flex items-center gap-2">
-            <Key className="w-4 h-4 text-emerald-400" />
-            <h3 className="text-sm font-bold text-slate-100">Google AI Studio Key & Model Switcher</h3>
+    <div
+      className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
+      onClick={e => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div className="bg-slate-900 border-t sm:border border-slate-800 rounded-t-2xl sm:rounded-2xl max-w-md w-full max-h-[92dvh] flex flex-col shadow-2xl overflow-hidden">
+        {/* Header */}
+        <div className="flex items-center justify-between px-4 py-3 border-b border-slate-800 flex-shrink-0">
+          <div className="flex items-center gap-2 min-w-0">
+            <Key className="w-4 h-4 text-emerald-400 flex-shrink-0" />
+            <h3 className="text-xs sm:text-sm font-bold text-slate-100 truncate">
+              Gemini Key & Model
+            </h3>
           </div>
-          <button onClick={onClose} className="text-slate-400 hover:text-white p-1 rounded-lg hover:bg-slate-800">
+          <button
+            type="button"
+            onClick={onClose}
+            className="text-slate-400 hover:text-white p-1.5 rounded-lg hover:bg-slate-800 cursor-pointer"
+            aria-label="Close"
+          >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="space-y-3.5 text-xs">
-          <div>
-            <div className="flex items-center justify-between mb-1">
-              <label className="text-slate-300 font-semibold">Google Gemini API Key</label>
-              {apiKeyInput.trim() && (
-                <span className="text-[10px] font-mono text-emerald-400">
-                  Key length: {apiKeyInput.trim().length} chars
+        {/* Scrollable Body */}
+        <div className="p-4 space-y-3 text-xs overflow-y-auto flex-1 min-h-0">
+          {/* Live Status Banner */}
+          {aiStatus && (
+            <div
+              className={`px-3 py-2 rounded-xl border text-[11px] flex items-center justify-between gap-2 ${
+                aiStatus.status === 'connected'
+                  ? 'bg-emerald-950/40 border-emerald-500/30 text-emerald-300'
+                  : aiStatus.status === 'testing'
+                  ? 'bg-amber-950/40 border-amber-500/30 text-amber-300'
+                  : 'bg-rose-950/40 border-rose-500/30 text-rose-300'
+              }`}
+            >
+              <span className="truncate font-medium">
+                {aiStatus.status === 'connected'
+                  ? `Live: ${aiStatus.model}`
+                  : aiStatus.status === 'testing'
+                  ? `Testing ${aiStatus.model}...`
+                  : aiStatus.error || 'No verified API key active'}
+              </span>
+              {aiStatus.status === 'connected' && typeof aiStatus.latencyMs === 'number' && (
+                <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-emerald-900/60 flex-shrink-0">
+                  {aiStatus.latencyMs}ms
                 </span>
               )}
+            </div>
+          )}
+
+          {/* API Key Field */}
+          <div>
+            <div className="flex items-center justify-between mb-1">
+              <label className="text-slate-300 font-semibold">Gemini API Key</label>
+              <a
+                href="https://aistudio.google.com/app/apikey"
+                target="_blank"
+                rel="noreferrer"
+                className="text-emerald-400 hover:underline flex items-center gap-1 font-semibold text-[11px]"
+              >
+                <span>Get Key</span>
+                <ExternalLink className="w-3 h-3" />
+              </a>
             </div>
             <div className="relative flex items-center">
               <input
@@ -260,39 +280,33 @@ export const ApiKeyModal: React.FC<ApiKeyModalProps> = ({
                   setApiKeyInput(e.target.value);
                   if (testStatus !== 'idle') setTestStatus('idle');
                 }}
-                placeholder="Paste your AIzaSy... Gemini API key"
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl pl-3 pr-9 py-2.5 text-xs font-mono text-slate-100 placeholder-slate-600 focus:outline-none focus:border-emerald-500"
+                placeholder={
+                  hasServerKey
+                    ? 'Server key active (optional: paste override key)'
+                    : 'Paste AIzaSy... Gemini API key'
+                }
+                className="w-full bg-slate-950 border border-slate-800 rounded-xl pl-3 pr-9 py-2.5 text-xs font-mono text-slate-100 placeholder-slate-500 focus:outline-none focus:border-emerald-500"
               />
               <button
                 type="button"
                 onClick={() => setShowKey(!showKey)}
-                className="absolute right-2.5 text-slate-400 hover:text-slate-200 p-1"
+                className="absolute right-2 text-slate-400 hover:text-slate-200 p-1.5 cursor-pointer"
                 title={showKey ? 'Hide API Key' : 'Show API Key'}
               >
                 {showKey ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
               </button>
             </div>
-            <div className="mt-1.5 flex items-center justify-between text-[11px]">
-              <span className="text-slate-400">Attaches immediately to browser & server brain</span>
-              <a
-                href="https://aistudio.google.com/app/apikey"
-                target="_blank"
-                rel="noreferrer"
-                className="text-emerald-400 hover:underline flex items-center gap-1 font-semibold"
-              >
-                <span>Get Free Key</span>
-                <ExternalLink className="w-3 h-3" />
-              </a>
-            </div>
+            {hasServerKey && !apiKeyInput.trim() && (
+              <p className="mt-1.5 text-[11px] text-emerald-400/90 flex items-center gap-1">
+                <Server className="w-3 h-3 flex-shrink-0" />
+                <span>Backend server key is configured and ready.</span>
+              </p>
+            )}
           </div>
 
+          {/* Model Selector */}
           <div>
-            <div className="flex items-center justify-between mb-1">
-              <label className="text-slate-300 font-semibold">Active Gemini AI Model</label>
-              <span className="text-[10px] text-emerald-400 font-semibold bg-emerald-950/60 px-1.5 py-0.5 rounded border border-emerald-800/40">
-                100% Free Tier Compatible
-              </span>
-            </div>
+            <label className="block text-slate-300 font-semibold mb-1">Active Model</label>
             <select
               value={selectedPreset}
               onChange={e => {
@@ -306,35 +320,21 @@ export const ApiKeyModal: React.FC<ApiKeyModalProps> = ({
                   {m.label}
                 </option>
               ))}
-              <option value="custom">Custom Model ID (Type manually)</option>
+              <option value="custom">Custom Model ID...</option>
             </select>
 
             {selectedPreset === 'custom' && (
-              <div className="mt-2">
-                <input
-                  type="text"
-                  value={customModelInput}
-                  onChange={e => setCustomModelInput(e.target.value)}
-                  placeholder="e.g. gemini-flash-latest or gemini-2.5-flash"
-                  className="w-full bg-slate-950 border border-amber-600/50 rounded-xl px-3 py-2 text-xs font-mono text-amber-200 placeholder-slate-600 focus:outline-none focus:border-amber-400"
-                />
-                <p className="text-[10px] text-slate-400 mt-1">
-                  Enter any valid Google AI Studio model ID.
-                </p>
-              </div>
+              <input
+                type="text"
+                value={customModelInput}
+                onChange={e => setCustomModelInput(e.target.value)}
+                placeholder="e.g. gemini-4-hydrogen"
+                className="mt-2 w-full bg-slate-950 border border-amber-600/50 rounded-xl px-3 py-2 text-xs font-mono text-amber-200 placeholder-slate-600 focus:outline-none focus:border-amber-400"
+              />
             )}
           </div>
 
-          <div className="p-2.5 rounded-xl bg-blue-950/30 border border-blue-900/40 text-[11px] text-blue-300/90 space-y-1">
-            <div className="flex items-center gap-1.5 font-semibold text-blue-200">
-              <ShieldCheck className="w-3.5 h-3.5 text-blue-400" />
-              <span>Instant Key & Model Switching</span>
-            </div>
-            <p className="text-slate-400 leading-relaxed">
-              Switching models or pasting a new API key updates both your browser and backend server immediately without needing a page reload.
-            </p>
-          </div>
-
+          {/* Live Test Output */}
           {testMessage && (
             <div
               className={`p-2.5 rounded-xl text-[11px] flex items-start justify-between gap-2 ${
@@ -345,10 +345,14 @@ export const ApiKeyModal: React.FC<ApiKeyModalProps> = ({
                   : 'bg-slate-800 text-slate-300'
               }`}
             >
-              <div className="flex items-start gap-1.5">
-                {testStatus === 'success' && <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 flex-shrink-0 mt-0.5" />}
-                {testStatus === 'error' && <AlertTriangle className="w-3.5 h-3.5 text-rose-400 flex-shrink-0 mt-0.5" />}
-                <span className="leading-relaxed">{testMessage}</span>
+              <div className="flex items-start gap-1.5 min-w-0">
+                {testStatus === 'success' && (
+                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 flex-shrink-0 mt-0.5" />
+                )}
+                {testStatus === 'error' && (
+                  <AlertTriangle className="w-3.5 h-3.5 text-rose-400 flex-shrink-0 mt-0.5" />
+                )}
+                <span className="leading-snug break-words">{testMessage}</span>
               </div>
               {testLatency !== null && testStatus === 'success' && (
                 <span className="font-mono text-[10px] bg-emerald-900/60 px-1.5 py-0.5 rounded flex-shrink-0">
@@ -359,15 +363,16 @@ export const ApiKeyModal: React.FC<ApiKeyModalProps> = ({
           )}
         </div>
 
-        <div className="flex items-center justify-between pt-2 border-t border-slate-800 gap-2 flex-wrap">
+        {/* Sticky Footer */}
+        <div className="flex items-center justify-between gap-2 px-4 py-3 border-t border-slate-800 bg-slate-950/60 flex-shrink-0">
           <button
             type="button"
             onClick={handleTestKey}
             disabled={testStatus === 'testing' || isSaving}
-            className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer"
+            className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-slate-200 text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${testStatus === 'testing' ? 'animate-spin text-emerald-400' : ''}`} />
-            <span>Test Key & Model</span>
+            <span>Test</span>
           </button>
 
           <div className="flex items-center gap-2">
@@ -382,9 +387,9 @@ export const ApiKeyModal: React.FC<ApiKeyModalProps> = ({
               type="button"
               disabled={isSaving}
               onClick={handleSave}
-              className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-bold transition cursor-pointer shadow-sm"
+              className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-bold transition cursor-pointer shadow-xs"
             >
-              {isSaving ? 'Attaching...' : 'Save & Attach Now'}
+              {isSaving ? 'Saving...' : 'Save & Verify'}
             </button>
           </div>
         </div>

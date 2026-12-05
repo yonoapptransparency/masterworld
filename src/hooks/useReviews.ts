@@ -47,7 +47,7 @@ function normalizeReviewItem(r: any, fallbackAppId: string): Review {
     helpful_count: Number(r.helpful_count) || 0,
     reported: Boolean(r.reported),
     report_count: Number(r.report_count) || 0,
-    source: r.source || 'community',
+    source: r.source === 'google' ? 'google' : 'community',
     isPinned: Boolean(r.isPinned),
     adminReply: r.adminReply || null
   };
@@ -246,7 +246,7 @@ export function useReviews(
             helpful_count: Number(rawRev.helpful_count) || 0,
             reported: Boolean(rawRev.reported),
             report_count: Number(rawRev.report_count) || 0,
-            source: rawRev.source || 'community',
+            source: rawRev.source === 'google' ? 'google' : 'community',
             isPinned: Boolean(rawRev.isPinned),
             adminReply: rawRev.adminReply || null
           };

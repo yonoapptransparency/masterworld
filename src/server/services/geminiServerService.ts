@@ -1,14 +1,16 @@
 import { GoogleGenAI, Type, ThinkingLevel } from '@google/genai';
 
 /**
- * Industrial-Grade Ultra-Low-Latency Gemini AI Service (2026 Gemini 3.8 + Interactions API Engine)
- * Features:
- * - Native support for `gemini-3.8-flash`, `gemini-3.1-flash-lite`, and `gemini-flash-latest`
- * - Supports both `@google/genai` v2.31+ Interactions API (`ai.interactions.create`) and `generateContent`
- * - Uses `thinkingLevel: 'MINIMAL'` / `'LOW'` on Gemini 3.x models to eliminate 15-30s HIGH thinking delays
- * - Never sets restrictive `maxOutputTokens` that starve output when thinking tokens are counted
- * - Automatically maps deprecated `gemini-2.5-flash` / `gemini-2.0-flash` / `gemini-1.5-flash` to `gemini-3.8-flash`
- * - Strict AbortController timeouts so requests never hang
+ * Reliable Low-Latency Gemini AI Service (@google/genai SDK primary)
+ * - Default model: `gemini-4-hydrogen` (active fast text model) with automatic fallback
+ *   to `gemini-3.1-flash-lite` and `gemini-flash-latest`.
+ * - Automatically maps invalid/deprecated model IDs (including `gemini-3.8-flash`,
+ *   `gemini-2.5-flash`, `gemini-2.0-flash`, `gemini-1.5-flash`) to active models.
+ * - Strictly follows Gemini 4 parameter rules:
+ *   - Omits deprecated sampling params (`temperature`, `topP`, `topK`) on `gemini-4-*` models
+ *   - Uses `ThinkingLevel.LOW` on `gemini-4-*` (never `MINIMAL`, which triggers HTTP 400)
+ *   - Uses `ThinkingLevel.MINIMAL` on `gemini-3.1-flash-lite`
+ * - Enforces structured `responseSchema` for review batches so JSON never breaks.
  */
 
 export interface GeminiCallParams {
@@ -21,40 +23,61 @@ export interface GeminiCallParams {
   useReviewSchema?: boolean;
 }
 
+export const DEFAULT_GEMINI_MODEL = 'gemini-4-hydrogen';
+
 const MODEL_ALIAS_MAP: Record<string, string> = {
-  'gemini-2.5-flash': 'gemini-3.8-flash',
-  'gemini-2.5-flash-lite': 'gemini-3.1-flash-lite',
-  'gemini-3.7-flash': 'gemini-3.8-flash',
+  'gemini-3.8-flash': 'gemini-4-hydrogen',
+  'gemini-3.7-flash': 'gemini-4-hydrogen',
   'gemini-3.6-flash': 'gemini-3.1-flash-lite',
-  'gemini-flash-lite-latest': 'gemini-3.1-flash-lite',
   'gemini-3.8-flash-lite': 'gemini-3.1-flash-lite',
-  'gemini-2.0-flash': 'gemini-3.8-flash',
-  'gemini-2.0-flash-exp': 'gemini-3.8-flash',
-  'gemini-1.5-flash': 'gemini-3.8-flash',
-  'gemini-1.5-pro': 'gemini-3.8-flash'
+  'gemini-2.5-flash': 'gemini-4-hydrogen',
+  'gemini-2.5-flash-preview': 'gemini-4-hydrogen',
+  'gemini-2.5-flash-lite': 'gemini-3.1-flash-lite',
+  'gemini-flash-lite-latest': 'gemini-3.1-flash-lite',
+  'gemini-2.0-flash': 'gemini-4-hydrogen',
+  'gemini-2.0-flash-exp': 'gemini-4-hydrogen',
+  'gemini-2.0-flash-thinking': 'gemini-4-hydrogen',
+  'gemini-2.0-pro': 'gemini-4-hydrogen',
+  'gemini-1.5-flash': 'gemini-4-hydrogen',
+  'gemini-1.5-pro': 'gemini-4-hydrogen',
+  'gemini-pro': 'gemini-4-hydrogen'
 };
 
-// Track models that returned "no longer available to new users" or 404 per key fingerprint
+const BLOCKED_DEPRECATED_MODELS = new Set([
+  'gemini-3.8-flash',
+  'gemini-2.5-flash',
+  'gemini-2.5-flash-preview',
+  'gemini-2.0-flash',
+  'gemini-2.0-flash-exp',
+  'gemini-2.0-flash-thinking',
+  'gemini-2.0-pro',
+  'gemini-1.5-flash',
+  'gemini-1.5-pro',
+  'gemini-pro'
+]);
+
+// Track models that returned 404 / "no longer available" per key fingerprint
 const retiredModelsPerKey = new Map<string, Set<string>>();
 
 export function normalizeGeminiModel(rawModel?: string): string {
   const trimmed = String(rawModel || '').trim().replace(/^models\//i, '');
-  if (!trimmed) return 'gemini-3.8-flash';
-  if (MODEL_ALIAS_MAP[trimmed]) {
-    return MODEL_ALIAS_MAP[trimmed];
+  if (!trimmed) return DEFAULT_GEMINI_MODEL;
+  const lower = trimmed.toLowerCase();
+  if (MODEL_ALIAS_MAP[lower]) {
+    return MODEL_ALIAS_MAP[lower];
   }
   return trimmed;
 }
 
 export const REVIEW_ARRAY_RESPONSE_SCHEMA = {
   type: Type.ARRAY,
-  description: 'List of realistic, human-written user reviews grounded in the app profile and admin instructions.',
+  description: 'List of realistic, unpolished human user reviews with varied length and natural sentiment matching requested ratings.',
   items: {
     type: Type.OBJECT,
     properties: {
       userName: {
         type: Type.STRING,
-        description: 'Realistic everyday user display name (varied formatting, never repetitive).'
+        description: 'Ordinary everyday Indian user display name (varied casual formatting, never celebrity or politician names).'
       },
       rating: {
         type: Type.INTEGER,
@@ -62,7 +85,7 @@ export const REVIEW_ARRAY_RESPONSE_SCHEMA = {
       },
       reviewText: {
         type: Type.STRING,
-        description: 'Authentic human comment text matching the requested platform style, tone, and app details.'
+        description: 'Genuine human review text matching the requested star rating (including real everyday issues/friction for lower or mixed ratings, never AI marketing clichés).'
       }
     },
     required: ['userName', 'rating', 'reviewText']
@@ -80,19 +103,19 @@ function markModelRetiredForKey(apiKey: string, model: string): void {
   if (!retiredModelsPerKey.has(fp)) {
     retiredModelsPerKey.set(fp, new Set());
   }
-  retiredModelsPerKey.get(fp)!.add(model.replace(/^models\//i, ''));
+  retiredModelsPerKey.get(fp)!.add(model.replace(/^models\//i, '').toLowerCase());
 }
 
 function isModelRetiredForKey(apiKey: string, model: string): boolean {
   const fp = getKeyFingerprint(apiKey);
   const set = retiredModelsPerKey.get(fp);
-  return Boolean(set && set.has(model.replace(/^models\//i, '')));
+  return Boolean(set && set.has(model.replace(/^models\//i, '').toLowerCase()));
 }
 
 /**
- * Builds an ordered list of fast, active candidate models.
- * Always prioritizes `gemini-3.8-flash`, `gemini-3.1-flash-lite`, and `gemini-flash-latest`.
- * Never filters out `gemini-3.8-flash` based on legacy `/v1beta/models` metadata.
+ * Builds an ordered list of active candidate models.
+ * Prioritizes the normalized requested model, then `gemini-4-hydrogen`,
+ * `gemini-3.1-flash-lite`, and `gemini-flash-latest`.
  */
 export function buildSmartCandidateModels(requestedModel: string, apiKey?: string): string[] {
   const cleanRequested = String(requestedModel || '').trim().replace(/^models\//i, '');
@@ -101,52 +124,100 @@ export function buildSmartCandidateModels(requestedModel: string, apiKey?: strin
   const rawPriority = [
     normalized,
     cleanRequested,
-    'gemini-3.8-flash',
+    'gemini-4-hydrogen',
     'gemini-3.1-flash-lite',
     'gemini-flash-latest'
   ].filter((m, idx, arr) => {
     if (!m) return false;
-    // Never include retired 2.5/2.0/1.5 models unless nothing else exists
-    if (m === 'gemini-2.5-flash' || m === 'gemini-2.0-flash' || m === 'gemini-1.5-flash') {
+    const lower = m.toLowerCase();
+    if (BLOCKED_DEPRECATED_MODELS.has(lower)) {
       return false;
     }
-    if (apiKey && isModelRetiredForKey(apiKey, m)) {
+    if (apiKey && isModelRetiredForKey(apiKey, lower)) {
       return false;
     }
     return arr.indexOf(m) === idx;
   });
 
+  if (rawPriority.length === 0) {
+    return ['gemini-4-hydrogen', 'gemini-3.1-flash-lite', 'gemini-flash-latest'];
+  }
+
   return rawPriority.slice(0, 3);
 }
 
-/**
- * Converts multi-turn `contents` array into a clean text prompt for Interactions API fallback.
- */
-function flattenContentsToInput(contents: any[]): string {
-  if (!Array.isArray(contents) || contents.length === 0) return 'Hello';
-  if (contents.length === 1) {
-    const parts = contents[0]?.parts || [];
-    return parts.map((p: any) => p?.text || '').join('\n').trim() || 'Hello';
+function isGemini4Family(model: string): boolean {
+  const lower = model.toLowerCase();
+  return (
+    lower.includes('gemini-4-') ||
+    lower.startsWith('gemini-4')
+  );
+}
+
+function withTimeout<T>(promise: Promise<T>, timeoutMs: number, label: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      const err: any = new Error(`${label} timed out after ${Math.round(timeoutMs / 1000)}s`);
+      err.isTimeout = true;
+      reject(err);
+    }, timeoutMs);
+
+    promise
+      .then((val) => {
+        clearTimeout(timer);
+        resolve(val);
+      })
+      .catch((err) => {
+        clearTimeout(timer);
+        reject(err);
+      });
+  });
+}
+
+function extractStatusCode(err: any): number | undefined {
+  if (typeof err?.status === 'number') return err.status;
+  if (typeof err?.statusCode === 'number') return err.statusCode;
+  if (typeof err?.error?.code === 'number') return err.error.code;
+  const msg = String(err?.message || '');
+  const m = msg.match(/\b(400|401|403|404|429|500|502|503|504)\b/);
+  return m ? Number(m[1]) : undefined;
+}
+
+function formatReadableGeminiError(err: any, model: string): string {
+  const status = extractStatusCode(err);
+  const rawMsg = String(err?.message || err || 'Unknown Gemini API error');
+  const lower = rawMsg.toLowerCase();
+
+  if (
+    status === 401 ||
+    status === 403 ||
+    lower.includes('api_key_invalid') ||
+    lower.includes('api key not valid') ||
+    lower.includes('permission_denied') ||
+    lower.includes('unauthenticated')
+  ) {
+    return 'Invalid or unauthorized Gemini API key. Please check your key in the Key settings.';
   }
-  return contents
-    .map((turn: any) => {
-      const role = turn?.role === 'model' ? 'Assistant' : 'Admin';
-      const text = (turn?.parts || []).map((p: any) => p?.text || '').join('\n').trim();
-      return `${role}: ${text}`;
-    })
-    .join('\n\n');
+  if (status === 429 || lower.includes('resource_exhausted') || lower.includes('quota')) {
+    return `Gemini API rate limit or quota reached on "${model}". Wait a few seconds or switch to gemini-3.1-flash-lite.`;
+  }
+  if (status === 404 || lower.includes('not found') || lower.includes('no longer available')) {
+    return `Model "${model}" is not available for this API key. Switch to gemini-4-hydrogen or gemini-3.1-flash-lite.`;
+  }
+  return rawMsg;
 }
 
 /**
- * Executes a single ultra-fast Gemini call with `thinkingLevel: 'MINIMAL'` (0 thinking lag),
- * automatic fallback without `thinkingConfig` if rejected, and `@google/genai` Interactions API support.
+ * Executes a single Gemini request using the official `@google/genai` SDK
+ * (`ai.models.generateContent`) with strict schema support and model-appropriate
+ * thinking/sampling config.
  */
-async function callGeminiFastSingle(params: {
+async function callGeminiSdkSingle(params: {
   apiKey: string;
   model: string;
   systemInstruction?: string;
   contents: any[];
-  temperature: number;
+  temperature?: number;
   responseMimeType?: string;
   useReviewSchema?: boolean;
   timeoutMs: number;
@@ -164,178 +235,106 @@ async function callGeminiFastSingle(params: {
 
   const cleanKey = apiKey.trim();
   const modelLower = model.toLowerCase();
-  const isGemini3Or4 = modelLower.includes('3.') || modelLower.includes('4-') || modelLower === 'gemini-flash-latest';
+  const isG4 = isGemini4Family(model);
+  const isFlashLite31 = modelLower.includes('3.1-flash-lite');
 
-  // Helper to run REST :generateContent with or without thinkingConfig
-  const attemptRestGenerateContent = async (includeThinkingConfig: boolean): Promise<{ text: string; modelVersion: string }> => {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
-
-    try {
-      const generationConfig: Record<string, any> = {
-        temperature
-      };
-
-      if (responseMimeType) {
-        generationConfig.responseMimeType = responseMimeType;
+  const ai = new GoogleGenAI({
+    apiKey: cleanKey,
+    httpOptions: {
+      headers: {
+        'User-Agent': 'aistudio-build'
       }
-
-      if (includeThinkingConfig) {
-        if (isGemini3Or4 && !modelLower.includes('4-argon')) {
-          generationConfig.thinkingConfig = { thinkingLevel: 'MINIMAL' };
-        } else if (modelLower.includes('2.5-flash')) {
-          generationConfig.thinkingConfig = { thinkingBudget: 0 };
-        }
-      }
-
-      const bodyPayload: Record<string, any> = {
-        contents,
-        generationConfig
-      };
-
-      if (systemInstruction && systemInstruction.trim()) {
-        bodyPayload.systemInstruction = {
-          parts: [{ text: systemInstruction.trim() }]
-        };
-      }
-
-      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(cleanKey)}`;
-      const res = await fetch(endpoint, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-goog-api-key': cleanKey,
-          'User-Agent': 'aistudio-build'
-        },
-        body: JSON.stringify(bodyPayload),
-        signal: controller.signal
-      });
-      clearTimeout(timer);
-
-      if (!res.ok) {
-        const errData = await res.json().catch(() => ({}));
-        const errMsg = errData?.error?.message || `HTTP ${res.status} (${res.statusText})`;
-        const errorObj: any = new Error(errMsg);
-        errorObj.status = res.status;
-        throw errorObj;
-      }
-
-      const data = await res.json();
-      const parts = data?.candidates?.[0]?.content?.parts || [];
-      const textParts = parts
-        .filter((p: any) => typeof p?.text === 'string' && !p?.thought)
-        .map((p: any) => p.text)
-        .join('')
-        .trim();
-      const extractedText = textParts || String(parts[0]?.text || '').trim();
-
-      if (!extractedText) {
-        throw new Error('Model returned an empty response');
-      }
-
-      return {
-        text: extractedText,
-        modelVersion: data?.modelVersion || model
-      };
-    } catch (err: any) {
-      clearTimeout(timer);
-      if (err?.name === 'AbortError') {
-        throw new Error(`Model ${model} timed out after ${Math.round(timeoutMs / 1000)}s`);
-      }
-      throw err;
     }
+  });
+
+  const runSdkAttempt = async (includeThinkingConfig: boolean, includeSchema: boolean): Promise<{ text: string; modelVersion: string }> => {
+    const config: Record<string, any> = {};
+
+    if (systemInstruction && systemInstruction.trim()) {
+      config.systemInstruction = systemInstruction.trim();
+    }
+
+    // Gemini 4 models prohibit deprecated sampling params (`temperature`, `topP`, `topK`).
+    if (!isG4 && typeof temperature === 'number') {
+      config.temperature = temperature;
+    }
+
+    if (useReviewSchema) {
+      config.responseMimeType = 'application/json';
+      if (includeSchema) {
+        config.responseSchema = REVIEW_ARRAY_RESPONSE_SCHEMA;
+      }
+    } else if (responseMimeType) {
+      config.responseMimeType = responseMimeType;
+    }
+
+    if (includeThinkingConfig) {
+      if (isG4) {
+        // Gemini 4 supports LOW / MEDIUM / HIGH (MINIMAL returns 400).
+        config.thinkingConfig = { thinkingLevel: ThinkingLevel.LOW };
+      } else if (isFlashLite31) {
+        config.thinkingConfig = { thinkingLevel: ThinkingLevel.MINIMAL };
+      }
+    }
+
+    const response = await withTimeout(
+      ai.models.generateContent({
+        model,
+        contents,
+        config
+      }),
+      timeoutMs,
+      `Model ${model}`
+    );
+
+    const extractedText = (response.text || '').trim();
+    if (!extractedText) {
+      throw new Error(`Model ${model} returned an empty response.`);
+    }
+
+    return {
+      text: extractedText,
+      modelVersion: (response as any)?.modelVersion || model
+    };
   };
 
   try {
-    return await attemptRestGenerateContent(true);
+    return await runSdkAttempt(isG4 || isFlashLite31, Boolean(useReviewSchema));
   } catch (firstErr: any) {
+    const status = extractStatusCode(firstErr);
     const msg = String(firstErr?.message || '');
+    const lower = msg.toLowerCase();
 
-    // If model is retired for new users, mark it immediately and rethrow so caller switches model
-    if (msg.includes('no longer available to new users') || msg.includes('not found') || firstErr?.status === 404) {
+    // Mark unavailable/404 model so caller moves immediately to next candidate
+    if (
+      status === 404 ||
+      lower.includes('no longer available') ||
+      lower.includes('not found') ||
+      lower.includes('is not supported for generatecontent')
+    ) {
       markModelRetiredForKey(cleanKey, model);
       throw firstErr;
     }
 
-    // If thinkingConfig / thinkingLevel caused a 400 Invalid Argument on this model, retry immediately without thinkingConfig
-    if (firstErr?.status === 400 && (msg.toLowerCase().includes('thinking') || msg.toLowerCase().includes('invalid argument') || msg.toLowerCase().includes('unknown name'))) {
-      try {
-        return await attemptRestGenerateContent(false);
-      } catch (secondErr: any) {
-        firstErr = secondErr;
-      }
+    // Auth errors should fail fast
+    if (
+      status === 401 ||
+      status === 403 ||
+      lower.includes('api_key_invalid') ||
+      lower.includes('api key not valid') ||
+      lower.includes('unauthenticated') ||
+      lower.includes('permission_denied')
+    ) {
+      throw firstErr;
     }
 
-    // Fallback: Try official @google/genai v2.31+ Interactions API (`ai.interactions.create`) or `ai.models.generateContent`
-    if (!msg.includes('API_KEY_INVALID') && !msg.includes('API key not valid') && !msg.includes('timed out')) {
-      try {
-        const ai = new GoogleGenAI({
-          apiKey: cleanKey,
-          httpOptions: { headers: { 'User-Agent': 'aistudio-build' } }
-        });
-
-        // 1. Try Interactions API (`ai.interactions.create`) which Google recommends for Gemini 3.8 Flash
-        if ((ai as any).interactions?.create) {
-          const interactionParams: Record<string, any> = {
-            model,
-            input: flattenContentsToInput(contents),
-            store: false,
-            generation_config: {
-              temperature,
-              ...(isGemini3Or4 && !modelLower.includes('4-argon') ? { thinking_level: 'minimal' } : {})
-            }
-          };
-          if (systemInstruction && systemInstruction.trim()) {
-            interactionParams.system_instruction = systemInstruction.trim();
-          }
-          if (useReviewSchema) {
-            interactionParams.response_format = REVIEW_ARRAY_RESPONSE_SCHEMA;
-          }
-
-          const interaction = await (ai as any).interactions.create(interactionParams, { timeout: timeoutMs });
-          let fullOutput = '';
-          if (Array.isArray(interaction?.steps)) {
-            for (const step of interaction.steps) {
-              if (step?.type === 'model_output' && Array.isArray(step.content)) {
-                for (const c of step.content) {
-                  if (c?.type === 'text' && c.text) {
-                    fullOutput += c.text;
-                  }
-                }
-              }
-            }
-          }
-          const finalOut = (fullOutput || interaction?.output_text || '').trim();
-          if (finalOut) {
-            return { text: finalOut, modelVersion: model };
-          }
-        }
-
-        // 2. Try SDK `ai.models.generateContent`
-        const sdkConfig: Record<string, any> = { temperature };
-        if (systemInstruction) sdkConfig.systemInstruction = systemInstruction;
-        if (responseMimeType) sdkConfig.responseMimeType = responseMimeType;
-        if (isGemini3Or4 && !modelLower.includes('4-argon')) {
-          sdkConfig.thinkingConfig = { thinkingLevel: ThinkingLevel.LOW };
-        }
-
-        const sdkRes = await ai.models.generateContent({
-          model,
-          contents,
-          config: sdkConfig
-        });
-        if (sdkRes.text && sdkRes.text.trim()) {
-          return {
-            text: sdkRes.text.trim(),
-            modelVersion: model
-          };
-        }
-      } catch (sdkErr: any) {
-        const sdkMsg = String(sdkErr?.message || '');
-        if (sdkMsg.includes('no longer available to new users')) {
-          markModelRetiredForKey(cleanKey, model);
-        }
-      }
+    // If thinkingConfig or schema triggered a 400 Invalid Argument on a custom/alias model, retry cleanly without thinkingConfig
+    if (
+      status === 400 &&
+      (lower.includes('thinking') || lower.includes('unknown name') || lower.includes('invalid argument') || lower.includes('schema'))
+    ) {
+      const retryWithSchema = !lower.includes('schema') && Boolean(useReviewSchema);
+      return await runSdkAttempt(false, retryWithSchema);
     }
 
     throw firstErr;
@@ -344,7 +343,7 @@ async function callGeminiFastSingle(params: {
 
 export async function testGeminiConnection(
   apiKey: string,
-  requestedModel = 'gemini-3.8-flash'
+  requestedModel = DEFAULT_GEMINI_MODEL
 ): Promise<{
   success: boolean;
   model: string;
@@ -371,15 +370,14 @@ export async function testGeminiConnection(
   const candidates = buildSmartCandidateModels(normalizedModel, cleanKey);
   let lastError = '';
 
-  // Step 1: Live ultra-fast verification ping on the actual candidate model (with MINIMAL thinking)
   for (const modelToTry of candidates) {
     try {
-      const ping = await callGeminiFastSingle({
+      const ping = await callGeminiSdkSingle({
         apiKey: cleanKey,
         model: modelToTry,
         contents: [{ role: 'user', parts: [{ text: 'Reply with one word: Connected' }] }],
         temperature: 0.1,
-        timeoutMs: 6500
+        timeoutMs: 9000
       });
 
       return {
@@ -390,51 +388,30 @@ export async function testGeminiConnection(
         message: ping.text || 'AI Connected & Verified'
       };
     } catch (err: any) {
-      lastError = err?.message || String(err);
+      const status = extractStatusCode(err);
+      lastError = formatReadableGeminiError(err, modelToTry);
       if (
-        lastError.includes('API_KEY_INVALID') ||
-        lastError.includes('API key not valid') ||
-        lastError.includes('UNAUTHENTICATED') ||
-        err?.status === 401 ||
-        err?.status === 403
+        status === 401 ||
+        status === 403 ||
+        lastError.toLowerCase().includes('invalid or unauthorized')
       ) {
         return {
           success: false,
           model: normalizedModel,
           requestedModel,
           latencyMs: Date.now() - startTime,
-          error: 'Invalid Gemini API Key. Please check your key in Google AI Studio.'
+          error: lastError
         };
       }
     }
   }
-
-  // Step 2: Fallback check via /v1beta/models if generateContent was rate-limited
-  try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 3500);
-    const res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models?pageSize=50&key=${encodeURIComponent(cleanKey)}`,
-      { method: 'GET', signal: controller.signal }
-    );
-    clearTimeout(timer);
-    if (res.ok) {
-      return {
-        success: true,
-        model: normalizedModel,
-        requestedModel,
-        latencyMs: Date.now() - startTime,
-        message: 'API Key Validated'
-      };
-    }
-  } catch (_) {}
 
   return {
     success: false,
     model: normalizedModel,
     requestedModel,
     latencyMs: Date.now() - startTime,
-    error: lastError || 'Connection test failed. Please verify your Gemini API key.'
+    error: lastError || 'Connection test failed. Please verify your Gemini API key and model.'
   };
 }
 
@@ -457,7 +434,7 @@ export async function executeGeminiWithRetry(params: GeminiCallParams): Promise<
   } = params;
 
   const cleanKey = (apiKey || '').trim();
-  const requestedModel = normalizeGeminiModel(params.model || 'gemini-3.8-flash');
+  const requestedModel = normalizeGeminiModel(params.model || DEFAULT_GEMINI_MODEL);
   const startTime = Date.now();
 
   if (!cleanKey) {
@@ -478,7 +455,7 @@ export async function executeGeminiWithRetry(params: GeminiCallParams): Promise<
   for (const currentModel of modelCandidates) {
     attempts++;
     try {
-      const res = await callGeminiFastSingle({
+      const res = await callGeminiSdkSingle({
         apiKey: cleanKey,
         model: currentModel,
         systemInstruction,
@@ -486,7 +463,7 @@ export async function executeGeminiWithRetry(params: GeminiCallParams): Promise<
         temperature,
         responseMimeType,
         useReviewSchema,
-        timeoutMs: 14000
+        timeoutMs: 22000
       });
 
       return {
@@ -498,12 +475,14 @@ export async function executeGeminiWithRetry(params: GeminiCallParams): Promise<
         latencyMs: Date.now() - startTime
       };
     } catch (err: any) {
-      lastError = err?.message || String(err);
+      const status = extractStatusCode(err);
+      lastError = formatReadableGeminiError(err, currentModel);
 
       const isAuthError =
-        lastError.includes('API_KEY_INVALID') ||
-        lastError.includes('API key not valid') ||
-        lastError.includes('UNAUTHENTICATED');
+        status === 401 ||
+        status === 403 ||
+        lastError.toLowerCase().includes('invalid or unauthorized');
+
       if (isAuthError) {
         return {
           success: false,
@@ -511,8 +490,13 @@ export async function executeGeminiWithRetry(params: GeminiCallParams): Promise<
           requestedModel,
           attempts,
           latencyMs: Date.now() - startTime,
-          error: 'Invalid Gemini API Key. Please check your key in AI Studio Key settings.'
+          error: lastError
         };
+      }
+
+      // Brief backoff on transient 429/503 before trying next candidate
+      if (status === 429 || status === 503) {
+        await new Promise((r) => setTimeout(r, 450));
       }
     }
   }
@@ -523,6 +507,6 @@ export async function executeGeminiWithRetry(params: GeminiCallParams): Promise<
     requestedModel,
     attempts,
     latencyMs: Date.now() - startTime,
-    error: lastError || 'Unable to reach Gemini API. Please check your key or select gemini-3.8-flash.'
+    error: lastError || 'Unable to reach Gemini API. Please check your API key or try gemini-4-hydrogen / gemini-3.1-flash-lite.'
   };
 }

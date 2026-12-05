@@ -7,7 +7,7 @@ import rateLimit from 'express-rate-limit';
 import path from 'path';
 import fs from 'fs';
 
-import { injectSeoTags, fetchStoreData, resolveAppSlug, cleanRootContainer } from './src/seoHelper';
+import { injectSeoTags, fetchStoreData, seedSeoCacheFromDisk, resolveAppSlug, cleanRootContainer } from './src/seoHelper';
 import { requireAdminAuth } from './src/server/middleware/adminAuth';
 import { adminAuthRouter } from './src/server/routes/adminAuthRoutes';
 import { communityRouter } from './src/server/routes/communityRoutes';
@@ -143,9 +143,16 @@ async function startServer() {
     res.redirect(301, '/contact');
   });
 
-  // Health check
-  app.get("/api/health", (req, res) => {
+  // Health check & instant readiness probes (0 DB/Vite blocking)
+  app.get(["/api/health", "/healthz"], (req, res) => {
     res.json({ status: "ok", timestamp: new Date().toISOString() });
+  });
+
+  app.head("/", (req, res) => {
+    res.status(200).set({
+      'Content-Type': 'text/html; charset=utf-8',
+      'Cache-Control': 'no-cache'
+    }).end();
   });
 
   // Ultra-lightweight keep-warm ping endpoint (0 database hits, keeps serverless microVM hot 24/7)
@@ -188,43 +195,54 @@ async function startServer() {
   });
 
   // Vite middleware for development or Static Assets for production
+  // Deferred until after app.listen binds port 3000 so cold-start readiness probes succeed immediately.
   let viteDevServer: any = null;
   let viteReadyPromise: Promise<any> | null = null;
-  if (process.env.NODE_ENV !== "production") {
-    viteReadyPromise = (async () => {
-      try {
-        const { createServer: createViteServer } = await import("vite");
-        const created = await createViteServer({
-          server: {
-            middlewareMode: true,
-            hmr: false,
-            ws: false,
-            watch: {
-              ignored: [
-                '**/.data/**',
-                '**/aiStudioBrain.json',
-                '**/*.log',
-                '**/server_requests.log',
-                '**/dist/**',
-                '**/public/data/**',
-                '**/api/**',
-                '**/functions/**',
-                '**/.git/**'
-              ]
-            }
-          },
-          appType: "custom",
-        });
-        viteDevServer = created;
-        return created;
-      } catch (e) {
-        console.error("Failed to initialize Vite middleware:", e);
-        return null;
-      }
-    })();
+  const ensureViteDevServer = (): Promise<any> | null => {
+    if (process.env.NODE_ENV === "production") return null;
+    if (viteDevServer) return Promise.resolve(viteDevServer);
+    if (!viteReadyPromise) {
+      process.env.__SERVER_TS_MOUNTED = '1';
+      viteReadyPromise = (async () => {
+        try {
+          const { createServer: createViteServer } = await import("vite");
+          const created = await createViteServer({
+            server: {
+              middlewareMode: true,
+              hmr: false,
+              ws: false,
+              watch: {
+                ignored: [
+                  '**/.data/**',
+                  '**/aiStudioBrain.json',
+                  '**/src/lib/public_backup.json',
+                  '**/*.log',
+                  '**/server_requests.log',
+                  '**/dist/**',
+                  '**/public/data/**',
+                  '**/api/**',
+                  '**/functions/**',
+                  '**/.git/**'
+                ]
+              }
+            },
+            appType: "custom",
+          });
+          viteDevServer = created;
+          return created;
+        } catch (e) {
+          console.error("Failed to initialize Vite middleware:", e);
+          viteReadyPromise = null;
+          return null;
+        }
+      })();
+    }
+    return viteReadyPromise;
+  };
 
+  if (process.env.NODE_ENV !== "production") {
     app.use(async (req, res, next) => {
-      const vite = viteDevServer || (viteReadyPromise ? await viteReadyPromise : null);
+      const vite = viteDevServer || (await ensureViteDevServer());
       if (vite) {
         return vite.middlewares(req, res, next);
       }
@@ -630,7 +648,7 @@ async function startServer() {
 
     try {
 
-      const activeVite = viteDevServer || (viteReadyPromise ? await viteReadyPromise : null);
+      const activeVite = viteDevServer || (process.env.NODE_ENV !== "production" ? await ensureViteDevServer() : null);
       if (activeVite) {
         try {
           template = await activeVite.transformIndexHtml(req.originalUrl, template);
@@ -835,6 +853,13 @@ async function startServer() {
 
   const server = app.listen(PORT as number, "0.0.0.0", () => {
     console.log(`Server running on http://localhost:${PORT}`);
+    // Seed local disk catalog immediately (<15ms) so first SSR request never waits on Firestore network I/O
+    seedSeoCacheFromDisk();
+    if (process.env.NODE_ENV !== "production") {
+      setImmediate(() => {
+        ensureViteDevServer();
+      });
+    }
     fetchStoreData()
       .then(() => {
         console.log("Local store cache warmed up successfully from backup files.");

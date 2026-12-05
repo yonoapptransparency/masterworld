@@ -94,6 +94,14 @@ export type LikesRateMode =
   | 'zero_none'      // 0 likes clean
   | 'custom';        // Custom admin set range
 
+export interface AiConnectionStatus {
+  status: 'connected' | 'error' | 'disconnected' | 'testing';
+  latencyMs?: number;
+  model: string;
+  error?: string;
+  hasServerKey?: boolean;
+}
+
 export interface StudioConfig {
   apiKey: string;
   model: string;

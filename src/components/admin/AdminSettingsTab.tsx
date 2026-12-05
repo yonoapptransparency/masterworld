@@ -41,7 +41,7 @@ export const AdminSettingsTab = React.memo(({ settings: rawSettings, handleSaveS
     if (!form) return;
 
     const geminiKey = (form.querySelector('input[name="gemini_api_key"]') as HTMLInputElement)?.value?.trim() || '';
-    const geminiModel = (form.querySelector('select[name="gemini_model"]') as HTMLSelectElement)?.value?.trim() || 'gemini-2.5-flash';
+    const geminiModel = (form.querySelector('select[name="gemini_model"]') as HTMLSelectElement)?.value?.trim() || 'gemini-4-hydrogen';
 
     if (!geminiKey) {
       toast('Please enter your Google Gemini API key first.', 'error');
@@ -56,7 +56,7 @@ export const AdminSettingsTab = React.memo(({ settings: rawSettings, handleSaveS
       syncStudioConfigFromGlobalSettings({ gemini_api_key: geminiKey, gemini_model: geminiModel });
 
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 4500);
+      const timer = setTimeout(() => controller.abort(), 11000);
       const res = await adminFetch('/api/v1/admin/community/aistudio-gemini', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -962,10 +962,14 @@ export const AdminSettingsTab = React.memo(({ settings: rawSettings, handleSaveS
             </label>
             <select
               name="gemini_model"
-              defaultValue={settings.gemini_model === 'gemini-2.5-flash' ? 'gemini-3.8-flash' : (settings.gemini_model || 'gemini-3.8-flash')}
+              defaultValue={
+                !settings.gemini_model || settings.gemini_model === 'gemini-2.5-flash' || settings.gemini_model === 'gemini-3.8-flash'
+                  ? 'gemini-4-hydrogen'
+                  : settings.gemini_model
+              }
               className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg p-3 text-sm dark:text-white focus:ring-2 focus:ring-amber-500 transition-all"
             >
-              <option value="gemini-3.8-flash">Gemini 3.8 Flash (gemini-3.8-flash — Fastest &amp; Latest Free Tier)</option>
+              <option value="gemini-4-hydrogen">Gemini 4 Flash (gemini-4-hydrogen — Default, Fast &amp; Free Tier)</option>
               <option value="gemini-3.1-flash-lite">Gemini 3.1 Flash Lite (gemini-3.1-flash-lite — Ultra-Low Quota &amp; Speed)</option>
               <option value="gemini-flash-latest">Gemini Flash Latest (gemini-flash-latest — Auto-Updated Flash)</option>
             </select>

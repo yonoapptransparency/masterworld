@@ -384,7 +384,7 @@ function adminAuthDevPlugin(env: Record<string, string>) {
               try { existing = JSON.parse(fs.readFileSync(seedBrainPath, 'utf8')); } catch (_) {}
             }
             if (!existing || typeof existing !== 'object') existing = {};
-            if (!existing.config) existing.config = { model: 'gemini-flash-latest' };
+            if (!existing.config) existing.config = { model: 'gemini-4-hydrogen' };
             return existing;
           };
 
@@ -420,8 +420,10 @@ function adminAuthDevPlugin(env: Record<string, string>) {
                   fs.mkdirSync(dataDir, { recursive: true });
                 }
                 fs.writeFileSync(persistentBrainPath, JSON.stringify(merged, null, 2), 'utf8');
+                const envKey = (env.GEMINI_API_KEY || env.VITE_GEMINI_API_KEY || process.env.GEMINI_API_KEY || process.env.VITE_GEMINI_API_KEY || '').trim();
+                const hasServerKey = Boolean((merged.config?.apiKey || '').trim() || envKey);
                 res.writeHead(200, { 'Content-Type': 'application/json' });
-                res.end(JSON.stringify({ success: true, message: 'Settings saved permanently.', config: merged.config }));
+                res.end(JSON.stringify({ success: true, message: 'Settings saved permanently.', hasServerKey, config: merged.config }));
               } catch (e: any) {
                 res.writeHead(500, { 'Content-Type': 'application/json' });
                 res.end(JSON.stringify({ success: false, error: e?.message }));
@@ -434,10 +436,10 @@ function adminAuthDevPlugin(env: Record<string, string>) {
             try {
               const data = loadBrain();
               const envKey = (env.GEMINI_API_KEY || env.VITE_GEMINI_API_KEY || process.env.GEMINI_API_KEY || process.env.VITE_GEMINI_API_KEY || '').trim();
-              if (!data.config.apiKey && envKey) {
-                data.config.apiKey = envKey;
-              }
-              data.hasServerKey = Boolean(data.config.apiKey);
+              const savedCustomKey = String(data.config?.apiKey || '').trim();
+              data.hasServerKey = Boolean(savedCustomKey || envKey);
+              data.hasEnvKey = Boolean(envKey);
+              data.config.apiKey = savedCustomKey;
               res.writeHead(200, { 'Content-Type': 'application/json' });
               res.end(JSON.stringify({ success: true, data }));
               return;
@@ -469,7 +471,7 @@ function adminAuthDevPlugin(env: Record<string, string>) {
                 (payload.apiKey || '').trim() ||
                 (storedBrain?.config?.apiKey || '').trim() ||
                 (env.GEMINI_API_KEY || env.VITE_GEMINI_API_KEY || process.env.GEMINI_API_KEY || process.env.VITE_GEMINI_API_KEY || '').trim();
-              const model = (payload.model || '').trim() || (storedBrain?.config?.model || '').trim() || 'gemini-flash-latest';
+              const model = (payload.model || '').trim() || (storedBrain?.config?.model || '').trim() || 'gemini-4-hydrogen';
 
               if (!apiKey) {
                 res.writeHead(400, { 'Content-Type': 'application/json' });
@@ -671,8 +673,14 @@ export default defineConfig(({mode}) => {
     } catch(e){}
   }
 
+  const isMountedViaExpress = process.env.__SERVER_TS_MOUNTED === '1';
+
   return {
-    plugins: [react(), tailwindcss(), adminAuthDevPlugin(env)],
+    plugins: [
+      react(),
+      tailwindcss(),
+      ...(isMountedViaExpress ? [] : [adminAuthDevPlugin(env)])
+    ],
     envPrefix: ['VITE_'],
     define: {
       __ADMIN_ENABLED__: true,
@@ -689,6 +697,7 @@ export default defineConfig(({mode}) => {
     },
 
     optimizeDeps: {
+      entries: ['index.html', 'src/main.tsx'],
       include: [
         'react',
         'react-dom',
@@ -1013,6 +1022,7 @@ export default defineConfig(({mode}) => {
         ignored: [
           '**/.data/**',
           '**/aiStudioBrain.json',
+          '**/src/lib/public_backup.json',
           '**/*.log',
           '**/server_requests.log',
           '**/dist/**',

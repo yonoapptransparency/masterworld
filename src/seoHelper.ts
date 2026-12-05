@@ -82,10 +82,41 @@ let cachedData: any = null;
 let lastFetchTime = 0;
 const CACHE_TTL = 300000; // 5 minutes (prevent quota exhaustion)
 let isFetchingStoreData = false;
+let inFlightStoreFetch: Promise<any> | null = null;
 
 export function clearSeoCache() {
   cachedData = null;
   lastFetchTime = 0;
+}
+
+/**
+ * Instantly seeds the in-memory store cache from local disk backups (staticData.json / public_backup.json)
+ * so cold-start SSR requests respond in milliseconds while live Firestore sync completes in the background.
+ */
+export function seedSeoCacheFromDisk() {
+  if (cachedData) return cachedData;
+  try {
+    const freshStatic = getStaticData();
+    const rawSettings = freshStatic.settings || freshStatic.mockSettings || {};
+    const mergedSettings = { ...rawSettings };
+    if (!mergedSettings.developers || mergedSettings.developers.length === 0) {
+      mergedSettings.developers = freshStatic.developers || [];
+    }
+    const apps = freshStatic.apps || freshStatic.mockApps || [];
+    if (apps.length > 0 || Object.keys(mergedSettings).length > 0) {
+      cachedData = {
+        apps,
+        settings: mergedSettings,
+        news: freshStatic.news || freshStatic.mockNews || [],
+        videos: freshStatic.videos || freshStatic.mockVideos || [],
+        developers: mergedSettings.developers || []
+      };
+      // Mark as freshly seeded-but-stale (1ms past CACHE_TTL) so first fetchStoreData serves immediately
+      // and triggers a single non-blocking background refresh from Firestore.
+      lastFetchTime = Date.now() - CACHE_TTL - 1;
+    }
+  } catch (_) {}
+  return cachedData;
 }
 
 /**
@@ -106,62 +137,72 @@ export function primeSeoCache(nextData: any) {
 }
 
 async function doFetchStoreData() {
-  const now = Date.now();
-  let liveData: any = null;
-  try {
-    liveData = await syncFromFirestore();
-  } catch (err) {
-    console.warn("[seoHelper] syncFromFirestore fallback to static backup:", err);
+  if (inFlightStoreFetch) {
+    return inFlightStoreFetch;
   }
 
-  const freshStatic = getStaticData();
-  const rawStaticSettings = freshStatic.settings || freshStatic.mockSettings || {};
-  const rawLiveSettings = liveData?.settings || {};
+  inFlightStoreFetch = (async () => {
+    const now = Date.now();
+    let liveData: any = null;
+    try {
+      liveData = await syncFromFirestore();
+    } catch (err) {
+      console.warn("[seoHelper] syncFromFirestore fallback to static backup:", err);
+    }
 
-  const mergedSettings = Object.keys(rawLiveSettings).length > 0
-    ? mergeSettingsByTimestamp(rawStaticSettings, rawLiveSettings)
-    : { ...rawStaticSettings };
+    const freshStatic = getStaticData();
+    const rawStaticSettings = freshStatic.settings || freshStatic.mockSettings || {};
+    const rawLiveSettings = liveData?.settings || {};
 
-  // Guarantee arrays and custom SEO titles/descriptions are preserved
-  if (!mergedSettings.developers || mergedSettings.developers.length === 0) {
-    mergedSettings.developers = rawLiveSettings.developers || rawStaticSettings.developers || freshStatic.developers || [];
-  }
-  if (!mergedSettings.website_faqs || mergedSettings.website_faqs.length === 0) {
-    mergedSettings.website_faqs = rawLiveSettings.website_faqs || rawStaticSettings.website_faqs || [];
-  }
-  if (!mergedSettings.quick_links || mergedSettings.quick_links.length === 0) {
-    mergedSettings.quick_links = rawLiveSettings.quick_links || rawStaticSettings.quick_links || [];
-  }
-  if (!mergedSettings.categories || mergedSettings.categories.length === 0) {
-    mergedSettings.categories = rawLiveSettings.categories || rawStaticSettings.categories || [];
-  }
-  if (!mergedSettings.banners || mergedSettings.banners.length === 0) {
-    mergedSettings.banners = rawLiveSettings.banners || rawStaticSettings.banners || [];
-  }
+    const mergedSettings = Object.keys(rawLiveSettings).length > 0
+      ? mergeSettingsByTimestamp(rawStaticSettings, rawLiveSettings)
+      : { ...rawStaticSettings };
 
-  const hasFullLiveApps = Boolean(
-    liveData?.apps &&
-    Array.isArray(liveData.apps) &&
-    liveData.apps.length >= Math.max(50, Math.floor((freshStatic.apps?.length || 70) * 0.85))
-  );
+    // Guarantee arrays and custom SEO titles/descriptions are preserved
+    if (!mergedSettings.developers || mergedSettings.developers.length === 0) {
+      mergedSettings.developers = rawLiveSettings.developers || rawStaticSettings.developers || freshStatic.developers || [];
+    }
+    if (!mergedSettings.website_faqs || mergedSettings.website_faqs.length === 0) {
+      mergedSettings.website_faqs = rawLiveSettings.website_faqs || rawStaticSettings.website_faqs || [];
+    }
+    if (!mergedSettings.quick_links || mergedSettings.quick_links.length === 0) {
+      mergedSettings.quick_links = rawLiveSettings.quick_links || rawStaticSettings.quick_links || [];
+    }
+    if (!mergedSettings.categories || mergedSettings.categories.length === 0) {
+      mergedSettings.categories = rawLiveSettings.categories || rawStaticSettings.categories || [];
+    }
+    if (!mergedSettings.banners || mergedSettings.banners.length === 0) {
+      mergedSettings.banners = rawLiveSettings.banners || rawStaticSettings.banners || [];
+    }
 
-  const data = {
-    apps: mergeItemsByTimestamp(
-      freshStatic.apps || freshStatic.mockApps || [],
-      liveData?.apps || [],
-      hasFullLiveApps
-    ),
-    settings: mergedSettings,
-    news: (liveData?.news && Array.isArray(liveData.news) && liveData.news.length > 0)
-      ? mergeItemsByTimestamp(freshStatic.news || freshStatic.mockNews || [], liveData.news, true)
-      : (freshStatic.news || freshStatic.mockNews || []),
-    videos: (liveData?.videos && Array.isArray(liveData.videos) && liveData.videos.length > 0) ? liveData.videos : (freshStatic.videos || freshStatic.mockVideos || []),
-    developers: mergedSettings.developers || []
-  };
-  
-  cachedData = data;
-  lastFetchTime = now;
-  return data;
+    const hasFullLiveApps = Boolean(
+      liveData?.apps &&
+      Array.isArray(liveData.apps) &&
+      liveData.apps.length >= Math.max(50, Math.floor((freshStatic.apps?.length || 70) * 0.85))
+    );
+
+    const data = {
+      apps: mergeItemsByTimestamp(
+        freshStatic.apps || freshStatic.mockApps || [],
+        liveData?.apps || [],
+        hasFullLiveApps
+      ),
+      settings: mergedSettings,
+      news: (liveData?.news && Array.isArray(liveData.news) && liveData.news.length > 0)
+        ? mergeItemsByTimestamp(freshStatic.news || freshStatic.mockNews || [], liveData.news, true)
+        : (freshStatic.news || freshStatic.mockNews || []),
+      videos: (liveData?.videos && Array.isArray(liveData.videos) && liveData.videos.length > 0) ? liveData.videos : (freshStatic.videos || freshStatic.mockVideos || []),
+      developers: mergedSettings.developers || []
+    };
+    
+    cachedData = data;
+    lastFetchTime = now;
+    return data;
+  })().finally(() => {
+    inFlightStoreFetch = null;
+  });
+
+  return inFlightStoreFetch;
 }
 
 export async function fetchStoreData() {

@@ -135,15 +135,15 @@ function ensureBrainLoaded(): any {
     } catch (_) {}
   }
   if (!inMemoryAiStudioBrain || typeof inMemoryAiStudioBrain !== 'object') {
-    inMemoryAiStudioBrain = { config: { model: 'gemini-3.8-flash' }, directives: [] };
+    inMemoryAiStudioBrain = { config: { model: 'gemini-4-hydrogen' }, directives: [] };
   }
   if (!inMemoryAiStudioBrain.config) {
-    inMemoryAiStudioBrain.config = { model: 'gemini-3.8-flash' };
+    inMemoryAiStudioBrain.config = { model: 'gemini-4-hydrogen' };
   }
 
   // Strip any invalid container AQ. token from brain config
   inMemoryAiStudioBrain.config.apiKey = sanitizeGoogleAiStudioKey(inMemoryAiStudioBrain.config.apiKey);
-  inMemoryAiStudioBrain.config.model = normalizeGeminiModel(inMemoryAiStudioBrain.config.model || 'gemini-3.8-flash');
+  inMemoryAiStudioBrain.config.model = normalizeGeminiModel(inMemoryAiStudioBrain.config.model || 'gemini-4-hydrogen');
 
   // Fallback to global admin settings backup if brain doesn't have an apiKey yet
   if (!inMemoryAiStudioBrain.config.apiKey) {
@@ -152,7 +152,7 @@ function ensureBrainLoaded(): any {
       inMemoryAiStudioBrain.config.apiKey = backup.apiKey;
     }
     if (backup.model && (!inMemoryAiStudioBrain.config.model || inMemoryAiStudioBrain.config.model === 'gemini-flash-latest')) {
-      inMemoryAiStudioBrain.config.model = backup.model;
+      inMemoryAiStudioBrain.config.model = normalizeGeminiModel(backup.model);
     }
   }
 
@@ -170,16 +170,18 @@ communityRouter.get('/api/v1/admin/community/aistudio-settings', async (req, res
     const brainData = ensureBrainLoaded();
     const backup = readBackupGeminiSettings();
     const envKey = sanitizeGoogleAiStudioKey(process.env.GEMINI_API_KEY || process.env.VITE_GEMINI_API_KEY);
-    const effectiveKey = sanitizeGoogleAiStudioKey(brainData.config?.apiKey || backup.apiKey || envKey);
-    const rawModel = (brainData.config?.model || backup.model || 'gemini-3.8-flash').trim();
+    const savedCustomKey = sanitizeGoogleAiStudioKey(brainData.config?.apiKey || backup.apiKey);
+    const hasServerKey = Boolean(savedCustomKey || envKey);
+    const rawModel = (brainData.config?.model || backup.model || 'gemini-4-hydrogen').trim();
     const effectiveModel = normalizeGeminiModel(rawModel);
 
     const responseData = {
       ...brainData,
-      hasServerKey: Boolean(effectiveKey),
+      hasServerKey,
+      hasEnvKey: Boolean(envKey),
       config: {
         ...brainData.config,
-        ...(effectiveKey ? { apiKey: effectiveKey } : { apiKey: '' }),
+        apiKey: savedCustomKey,
         model: effectiveModel
       }
     };
@@ -231,9 +233,13 @@ communityRouter.post('/api/v1/admin/community/aistudio-settings', async (req, re
       mergedConfig.model
     );
 
+    const envKey = sanitizeGoogleAiStudioKey(process.env.GEMINI_API_KEY || process.env.VITE_GEMINI_API_KEY);
+    const hasServerKey = Boolean(sanitizeGoogleAiStudioKey(mergedConfig.apiKey) || envKey);
+
     res.json({
       success: true,
       message: 'Settings saved permanently in brain memory & admin backup.',
+      hasServerKey,
       config: inMemoryAiStudioBrain.config
     });
   } catch (err: any) {
@@ -268,7 +274,7 @@ communityRouter.post('/api/v1/admin/community/aistudio-gemini', async (req, res)
       (reqModel || '').trim() ||
       (brainData?.config?.model || '').trim() ||
       backup.model ||
-      'gemini-3.8-flash'
+      'gemini-4-hydrogen'
     );
 
     if (!apiKey) {
@@ -279,19 +285,20 @@ communityRouter.post('/api/v1/admin/community/aistudio-gemini', async (req, res)
     }
 
     // If a new key or model was passed in the request, keep server brain and backup synced
-    const keyChanged = Boolean(reqKey && reqKey.trim() && reqKey.trim() !== brainData?.config?.apiKey);
-    const modelChanged = Boolean(reqModel && reqModel.trim() && reqModel.trim() !== brainData?.config?.model);
+    const normalizedReqModel = reqModel && reqModel.trim() ? normalizeGeminiModel(reqModel.trim()) : '';
+    const keyChanged = Boolean(cleanReqKey && cleanReqKey !== brainData?.config?.apiKey);
+    const modelChanged = Boolean(normalizedReqModel && normalizedReqModel !== brainData?.config?.model);
     if (keyChanged || modelChanged) {
       brainData.config = {
         ...(brainData.config || {}),
-        ...(reqKey && reqKey.trim() ? { apiKey: reqKey.trim() } : {}),
-        ...(reqModel && reqModel.trim() ? { model: reqModel.trim() } : {})
+        ...(cleanReqKey ? { apiKey: cleanReqKey } : {}),
+        ...(normalizedReqModel ? { model: normalizedReqModel } : {})
       };
       inMemoryAiStudioBrain = brainData;
       persistBrainToDisk(inMemoryAiStudioBrain);
       writeBackupGeminiSettings(
-        reqKey && reqKey.trim() ? reqKey.trim() : undefined,
-        reqModel && reqModel.trim() ? reqModel.trim() : undefined
+        cleanReqKey || undefined,
+        normalizedReqModel || undefined
       );
     }
 
@@ -783,7 +790,23 @@ communityRouter.get('/api/v1/public/community/reviews', async (req, res) => {
           startIndex = numericCursor;
         }
       }
-      const slice = published.slice(startIndex, startIndex + limit);
+      const slice = published.slice(startIndex, startIndex + limit).map((r: any) => ({
+        id: r.id,
+        appId: r.appId || r.app_id || identity.idKey || targetKey,
+        appSlug: r.appSlug || identity.slugKey || targetKey,
+        appName: r.appName || identity.displayName || '',
+        userName: r.userName || r.username || 'Player',
+        rating: Math.max(1, Math.min(5, Math.round(Number(r.rating) || 5))),
+        reviewText: r.reviewText || r.comment || '',
+        timestamp: r.timestamp || r.created_at || new Date().toISOString(),
+        created_at: r.created_at || r.timestamp || new Date().toISOString(),
+        helpful_count: Number(r.helpful_count) || 0,
+        isPinned: Boolean(r.isPinned),
+        reported: Boolean(r.reported),
+        report_count: Number(r.report_count) || 0,
+        source: r.source === 'google' ? 'google' : 'community',
+        adminReply: r.adminReply || null
+      }));
       const hasMore = startIndex + limit < published.length;
       const nextCursor = hasMore && slice.length > 0 ? slice[slice.length - 1].id : null;
 
@@ -1116,22 +1139,27 @@ communityRouter.post('/api/v1/admin/community/reviews/batch-create', async (req,
     for (const body of reviews) {
       if (!body) continue;
       const identity = resolveServerAppIdentity(body.appId, body.appSlug, body.appName);
-      const reviewId = body.id || `rev_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+      const ts = body.timestamp || new Date().toISOString();
+      const parsedMs = Date.parse(ts);
+      const idBaseMs = Number.isFinite(parsedMs) && parsedMs > 0 ? parsedMs : Date.now();
+      const reviewId =
+        body.id ||
+        `rev_${idBaseMs + Math.floor(Math.random() * 997)}_${Math.random().toString(36).substring(2, 10)}`;
       const newReview = {
         id: reviewId,
         appId: identity.idKey || body.appId || '',
         appSlug: identity.slugKey || body.appSlug || '',
         appName: identity.displayName || body.appName || '',
-        userName: body.userName || 'Verified Player',
+        userName: body.userName || 'Player',
         rating: Math.max(1, Math.min(5, Math.round(Number(body.rating) || 5))),
         reviewText: body.reviewText || '',
-        timestamp: body.timestamp || new Date().toISOString(),
+        timestamp: ts,
         status: body.status || 'published',
         helpful_count: Number(body.helpful_count) || 0,
         isPinned: Boolean(body.isPinned),
         reported: false,
         report_count: 0,
-        source: body.source || 'ai_generated',
+        source: body.source === 'google' ? 'google' : 'community',
         adminReply: body.adminReply || null
       };
       const bucketKey = identity.idKey || identity.slugKey || String(newReview.appId || newReview.appSlug).toLowerCase().trim();

@@ -135,7 +135,7 @@ export function getLocalFallbackReviewsForApp(appId: string, appSlug: string): S
         isPinned: Boolean(r.isPinned),
         reported: Boolean(r.reported),
         report_count: Number(r.report_count) || 0,
-        source: r.source || 'community',
+        source: r.source === 'google' ? 'google' : 'community',
         adminReply: r.adminReply || null
       });
     };

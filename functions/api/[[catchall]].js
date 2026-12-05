@@ -755,10 +755,10 @@ export async function onRequest(context) {
       return new Response(JSON.stringify({
         success: true,
         data: {
+          statelessEdge: true,
           hasServerKey: Boolean(envKey),
-          config: {
-            model: 'gemini-3.8-flash'
-          }
+          hasEnvKey: Boolean(envKey),
+          config: {}
         }
       }), {
         status: 200,
@@ -768,8 +768,11 @@ export async function onRequest(context) {
     if (request.method === 'POST') {
       let body = {};
       try { body = JSON.parse(rawBody || '{}'); } catch (_) {}
+      const incomingKey = String(body?.config?.apiKey || '').trim();
       return new Response(JSON.stringify({
         success: true,
+        statelessEdge: true,
+        hasServerKey: Boolean(incomingKey || envKey),
         config: body?.config || {}
       }), {
         status: 200,
@@ -782,11 +785,25 @@ export async function onRequest(context) {
     let body = {};
     try { body = JSON.parse(rawBody || '{}'); } catch (_) {}
     const apiKey = (body?.apiKey || env?.GEMINI_API_KEY || env?.VITE_GEMINI_API_KEY || '').trim();
-    const rawRequested = (body?.model || 'gemini-3.8-flash').trim().replace(/^models\//i, '');
-    const requestedModel =
-      rawRequested === 'gemini-2.5-flash' || rawRequested === 'gemini-2.0-flash' || rawRequested === 'gemini-1.5-flash'
-        ? 'gemini-3.8-flash'
-        : rawRequested;
+    const rawRequested = (body?.model || 'gemini-4-hydrogen').trim().replace(/^models\//i, '');
+    const deprecatedToHydrogen = new Set([
+      'gemini-3.8-flash',
+      'gemini-3.7-flash',
+      'gemini-2.5-flash',
+      'gemini-2.5-flash-preview',
+      'gemini-2.0-flash',
+      'gemini-2.0-flash-exp',
+      'gemini-2.0-flash-thinking',
+      'gemini-2.0-pro',
+      'gemini-1.5-flash',
+      'gemini-1.5-pro',
+      'gemini-pro'
+    ]);
+    const requestedModel = deprecatedToHydrogen.has(rawRequested.toLowerCase())
+      ? 'gemini-4-hydrogen'
+      : (rawRequested.toLowerCase() === 'gemini-2.5-flash-lite' || rawRequested.toLowerCase() === 'gemini-3.8-flash-lite')
+      ? 'gemini-3.1-flash-lite'
+      : rawRequested;
 
     if (!apiKey) {
       return new Response(JSON.stringify({
@@ -799,8 +816,8 @@ export async function onRequest(context) {
     }
 
     const startTime = Date.now();
-    const candidates = [requestedModel, 'gemini-3.8-flash', 'gemini-3.1-flash-lite', 'gemini-flash-latest']
-      .filter((m, i, a) => Boolean(m) && m !== 'gemini-2.5-flash' && a.indexOf(m) === i)
+    const candidates = [requestedModel, 'gemini-4-hydrogen', 'gemini-3.1-flash-lite', 'gemini-flash-latest']
+      .filter((m, i, a) => Boolean(m) && !deprecatedToHydrogen.has(m.toLowerCase()) && a.indexOf(m) === i)
       .slice(0, 3);
 
     const isTestAction = body?.action === 'test';
@@ -808,16 +825,46 @@ export async function onRequest(context) {
       ? [{ role: 'user', parts: [{ text: 'Reply with one word: Connected' }] }]
       : body?.contents || [{ role: 'user', parts: [{ text: 'Reply: OK' }] }];
 
+    const edgeReviewSchema = {
+      type: 'ARRAY',
+      items: {
+        type: 'OBJECT',
+        properties: {
+          userName: { type: 'STRING' },
+          rating: { type: 'INTEGER' },
+          reviewText: { type: 'STRING' }
+        },
+        required: ['userName', 'rating', 'reviewText']
+      }
+    };
+
     let lastErr = '';
     for (const modelToUse of candidates) {
-      for (const useThinkingCfg of [true, false]) {
+      const mLower = modelToUse.toLowerCase();
+      const isG4 = mLower.includes('gemini-4-') || mLower.startsWith('gemini-4');
+      const isFlashLite31 = mLower.includes('3.1-flash-lite');
+      const thinkingAttempts = isG4 || isFlashLite31 ? [true, false] : [false];
+
+      for (const useThinkingCfg of thinkingAttempts) {
         try {
-          const isGemini3 = modelToUse.includes('3.') || modelToUse === 'gemini-flash-latest';
-          const generationConfig = {
-            temperature: isTestAction ? 0.1 : (typeof body?.temperature === 'number' ? body.temperature : 0.85),
-            ...(body?.responseMimeType && !isTestAction ? { responseMimeType: body.responseMimeType } : {}),
-            ...(useThinkingCfg && isGemini3 ? { thinkingConfig: { thinkingLevel: 'MINIMAL' } } : {})
-          };
+          const generationConfig = {};
+          // Gemini 4 models do not accept deprecated sampling parameters like temperature
+          if (!isG4) {
+            generationConfig.temperature = isTestAction ? 0.1 : (typeof body?.temperature === 'number' ? body.temperature : 0.85);
+          }
+          if (!isTestAction && body?.useReviewSchema) {
+            generationConfig.responseMimeType = 'application/json';
+            generationConfig.responseSchema = edgeReviewSchema;
+          } else if (body?.responseMimeType && !isTestAction) {
+            generationConfig.responseMimeType = body.responseMimeType;
+          }
+          if (useThinkingCfg) {
+            if (isG4) {
+              generationConfig.thinkingConfig = { thinkingLevel: 'LOW' };
+            } else if (isFlashLite31) {
+              generationConfig.thinkingConfig = { thinkingLevel: 'MINIMAL' };
+            }
+          }
           const payload = {
             contents: contentsToUse,
             generationConfig,
@@ -829,15 +876,23 @@ export async function onRequest(context) {
             `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelToUse)}:generateContent?key=${encodeURIComponent(apiKey)}`,
             {
               method: 'POST',
-              headers: { 'Content-Type': 'application/json', 'X-goog-api-key': apiKey },
+              headers: {
+                'Content-Type': 'application/json',
+                'X-goog-api-key': apiKey,
+                'User-Agent': 'aistudio-build'
+              },
               body: JSON.stringify(payload)
             }
           );
           if (res.ok) {
             const data = await res.json();
             const parts = data?.candidates?.[0]?.content?.parts || [];
-            const textPart = parts.find((p) => typeof p?.text === 'string' && !p?.thought) || parts[0];
-            const text = String(textPart?.text || '').trim();
+            const textParts = parts
+              .filter((p) => typeof p?.text === 'string' && !p?.thought)
+              .map((p) => p.text)
+              .join('')
+              .trim();
+            const text = textParts || String(parts[0]?.text || '').trim();
             if (text) {
               return new Response(JSON.stringify({
                 success: true,
@@ -867,7 +922,7 @@ export async function onRequest(context) {
                 headers: { 'Content-Type': 'application/json; charset=utf-8' }
               });
             }
-            if (useThinkingCfg && res.status === 400 && (lastErr.toLowerCase().includes('thinking') || lastErr.toLowerCase().includes('invalid argument'))) {
+            if (useThinkingCfg && res.status === 400 && (lastErr.toLowerCase().includes('thinking') || lastErr.toLowerCase().includes('invalid argument') || lastErr.toLowerCase().includes('schema'))) {
               continue; // retry same model without thinkingConfig
             }
             break; // move to next candidate model

@@ -2,21 +2,21 @@
   "directives": [
     {
       "id": "dir_1",
-      "rule": "Never sound robotic or like marketing copy. Write like regular, authentic everyday people who downloaded the app.",
+      "rule": "Never sound like AI or promotional copy. Write like real everyday mobile users with varied short and medium lengths, casual phrasing, and zero marketing clichés.",
       "category": "persona",
       "createdAt": "2026-10-09T19:25:00.959Z",
       "active": true
     },
     {
       "id": "dir_2",
-      "rule": "Deep app understanding: strictly ground every comment in the specific app’s real features, category, UI, and content stored on our website.",
+      "rule": "Keep feedback genuine and balanced: include realistic everyday user experiences AND real issues humans report (OTP/login delay, mobile data lag, popup banners, update glitches, slow support reply) matching the star rating.",
       "category": "topic",
       "createdAt": "2026-10-09T19:25:00.959Z",
       "active": true
     },
     {
       "id": "dir_3",
-      "rule": "All-rounder adaptability: adapt vocabulary naturally to the app genre (entertainment, card game, casual arcade, tools) without forcing money or gambling terms.",
+      "rule": "Adapt naturally to the specific app genre (card game, casual arcade, entertainment, tools) without forcing version numbers, file sizes, or brochure feature summaries into comments.",
       "category": "general",
       "createdAt": "2026-10-09T19:25:00.959Z",
       "active": true
@@ -33,11 +33,11 @@
     "reviewsPerApp": 2,
     "languageTone": "all_rounder_standard",
     "dateMode": "today_and_yesterday",
-    "ratingMix": "natural",
+    "ratingMix": "auto_app_rating",
     "publishMode": "wait_approve",
-    "model": "gemini-3.8-flash",
+    "model": "gemini-4-hydrogen",
     "activeSessionDirective": "",
-    "updatedAt": "2026-10-10T07:14:19.151Z"
+    "updatedAt": "2026-12-04T08:30:00.000Z"
   },
-  "updatedAt": "2026-10-10T07:14:19.939Z"
+  "updatedAt": "2026-12-04T08:30:00.000Z"
 }
