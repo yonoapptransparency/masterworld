@@ -11,8 +11,53 @@ import {
 } from '../../src/server/security/adminLoginGuard';
 import { HARD_RESPONSE_STATUS, HARD_RESPONSE_BODY } from '../../src/lib/gateConfig';
 import { resolveAppSlug } from '../../src/lib/slugResolver';
-import staticData from '../../src/lib/staticData.json';
 import appletConfig from '../../firebase-applet-config.json';
+
+let _lazyStaticData = null;
+async function getStaticData() {
+  if (!_lazyStaticData) {
+    const mod = await import('../../src/lib/staticData.json');
+    _lazyStaticData = mod?.default || mod || {};
+  }
+  return _lazyStaticData;
+}
+
+function computeWeakEtag(bodyStr) {
+  let h1 = 0x811c9dc5;
+  let h2 = 0x01000193;
+  const len = bodyStr.length;
+  for (let i = 0; i < len; i++) {
+    const c = bodyStr.charCodeAt(i);
+    h1 ^= c;
+    h1 = Math.imul(h1, 0x01000193);
+    h2 ^= c ^ (i & 0xff);
+    h2 = Math.imul(h2, 0x85ebca6b);
+  }
+  return `W/"${len.toString(36)}-${(h1 >>> 0).toString(36)}${(h2 >>> 0).toString(36)}"`;
+}
+
+function publicJsonWithEtag(request, payloadObj, edgeMaxAgeS = 60, edgeSwrS = 300) {
+  const bodyStr = JSON.stringify(payloadObj);
+  const etag = computeWeakEtag(bodyStr);
+  const baseHeaders = {
+    'Content-Type': 'application/json; charset=utf-8',
+    ETag: etag,
+    'Cache-Control': 'public, max-age=0, must-revalidate',
+    'CDN-Cache-Control': `public, max-age=${edgeMaxAgeS}, stale-while-revalidate=${edgeSwrS}`,
+    'Cloudflare-CDN-Cache-Control': `public, max-age=${edgeMaxAgeS}, stale-while-revalidate=${edgeSwrS}`,
+    Vary: 'Accept-Encoding',
+  };
+  const ifNoneMatch = (request.headers.get('if-none-match') || '').trim();
+  if (
+    ifNoneMatch &&
+    (ifNoneMatch === etag ||
+      ifNoneMatch === '*' ||
+      ifNoneMatch.split(',').some((tag) => tag.trim() === etag))
+  ) {
+    return new Response(null, { status: 304, headers: baseHeaders });
+  }
+  return new Response(bodyStr, { status: 200, headers: baseHeaders });
+}
 
 async function sha256Hex(str) {
   const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(str));
@@ -196,6 +241,7 @@ export async function onRequest(context) {
     } : undefined,
     adapter: 'cloudflare',
     env: { NODE_ENV: 'production', ...(env || {}) },
+    waitUntil: typeof context?.waitUntil === 'function' ? context.waitUntil.bind(context) : undefined,
   };
 
   // 1. Mobile Clearance Gateway Routes (§5.1)
@@ -1353,11 +1399,15 @@ export async function onRequest(context) {
     }
   };
 
-  const getPublicApps = () =>
-    (Array.isArray(staticData?.apps) ? staticData.apps : []).filter((a) => a && a.sync_to_public !== false);
+  const getPublicApps = async () => {
+    const staticData = await getStaticData();
+    return (Array.isArray(staticData?.apps) ? staticData.apps : []).filter((a) => a && a.sync_to_public !== false);
+  };
 
-  const getPublicNews = () =>
-    (Array.isArray(staticData?.news) ? staticData.news : []).filter((n) => n && n.sync_to_public !== false);
+  const getPublicNews = async () => {
+    const staticData = await getStaticData();
+    return (Array.isArray(staticData?.news) ? staticData.news : []).filter((n) => n && n.sync_to_public !== false);
+  };
 
   const sanitizePublicSettingsEdge = (rawSettings) => {
     if (!rawSettings || typeof rawSettings !== 'object') return {};
@@ -1421,7 +1471,7 @@ export async function onRequest(context) {
   if (url.pathname.startsWith('/api/v1/public/app/')) {
     const rawSlug = url.pathname.replace(/^\/api\/v1\/public\/app\//, '').trim();
     const clean = safeDecodeSegment(rawSlug).toLowerCase().trim().replace(/\/+$/, '');
-    const apps = getPublicApps();
+    const apps = await getPublicApps();
     const app =
       apps.find((a) => {
         const s = String(a.slug || a.id || '').toLowerCase().trim();
@@ -1442,13 +1492,7 @@ export async function onRequest(context) {
               publish_date: app.publish_date || '',
             }
           : app;
-      return new Response(JSON.stringify({ status: 'OK', app: payloadApp }), {
-        status: 200,
-        headers: {
-          'Content-Type': 'application/json; charset=utf-8',
-          'Cache-Control': 'public, max-age=0, s-maxage=86400, stale-while-revalidate=604800',
-        },
-      });
+      return publicJsonWithEtag(request, { status: 'OK', app: payloadApp }, 60, 300);
     }
     return new Response(JSON.stringify({ status: 'NOT_FOUND', error: 'App not found' }), {
       status: 404,
@@ -1457,55 +1501,46 @@ export async function onRequest(context) {
   }
 
   if (url.pathname === '/api/v1/public/backup-data') {
-    const publicApps = getPublicApps().map(stripRichAppFields);
-    const publicNews = getPublicNews().map(stripRichNewsFields);
+    const staticData = await getStaticData();
+    const publicApps = (await getPublicApps()).map(stripRichAppFields);
+    const publicNews = (await getPublicNews()).map(stripRichNewsFields);
     const publicVideos = Array.isArray(staticData?.videos) ? staticData.videos.filter(Boolean) : [];
     const publicSettings = sanitizePublicSettingsEdge(staticData?.settings || {});
-    return new Response(
-      JSON.stringify({
+    return publicJsonWithEtag(
+      request,
+      {
         apps: publicApps,
         settings: publicSettings,
         news: publicNews,
         videos: publicVideos,
         reviews: [],
-      }),
-      {
-        status: 200,
-        headers: {
-          'Content-Type': 'application/json; charset=utf-8',
-          'Cache-Control': 'public, max-age=0, s-maxage=600, stale-while-revalidate=600',
-        },
-      }
+      },
+      60,
+      300
     );
   }
 
   if (url.pathname === '/api/v1/public/settings') {
-    return new Response(JSON.stringify({ status: 'OK', settings: sanitizePublicSettingsEdge(staticData?.settings || {}) }), {
-      status: 200,
-      headers: {
-        'Content-Type': 'application/json; charset=utf-8',
-        'Cache-Control': 'public, max-age=600, s-maxage=1800, stale-while-revalidate=86400',
-      },
-    });
+    const staticData = await getStaticData();
+    return publicJsonWithEtag(
+      request,
+      { status: 'OK', settings: sanitizePublicSettingsEdge(staticData?.settings || {}) },
+      60,
+      300
+    );
   }
 
   if (url.pathname.startsWith('/api/v1/public/news/')) {
     const rawSlug = url.pathname.replace(/^\/api\/v1\/public\/news\//, '').trim();
     const clean = safeDecodeSegment(rawSlug).toLowerCase().trim().replace(/\/+$/, '');
-    const newsList = getPublicNews();
+    const newsList = await getPublicNews();
     const newsItem = newsList.find((n) => {
       const s = String(n.slug || '').toLowerCase().trim();
       const id = String(n.id || '').toLowerCase().trim();
       return s === clean || id === clean;
     });
     if (newsItem) {
-      return new Response(JSON.stringify({ status: 'OK', news: newsItem }), {
-        status: 200,
-        headers: {
-          'Content-Type': 'application/json; charset=utf-8',
-          'Cache-Control': 'public, max-age=1800, s-maxage=3600, stale-while-revalidate=604800',
-        },
-      });
+      return publicJsonWithEtag(request, { status: 'OK', news: newsItem }, 60, 300);
     }
     return new Response(JSON.stringify({ status: 'NOT_FOUND', error: 'News article not found' }), {
       status: 404,
@@ -1514,46 +1549,26 @@ export async function onRequest(context) {
   }
 
   if (url.pathname === '/api/v1/public/news') {
-    return new Response(JSON.stringify({ status: 'OK', news: getPublicNews().map(stripRichNewsFields) }), {
-      status: 200,
-      headers: {
-        'Content-Type': 'application/json; charset=utf-8',
-        'Cache-Control': 'public, max-age=300, s-maxage=600, stale-while-revalidate=86400',
-      },
-    });
+    const newsCards = (await getPublicNews()).map(stripRichNewsFields);
+    return publicJsonWithEtag(request, { status: 'OK', news: newsCards }, 60, 300);
   }
 
   if (url.pathname === '/api/v1/public/videos') {
+    const staticData = await getStaticData();
     const videos = Array.isArray(staticData?.videos) ? staticData.videos.filter(Boolean) : [];
-    return new Response(JSON.stringify({ status: 'OK', videos }), {
-      status: 200,
-      headers: {
-        'Content-Type': 'application/json; charset=utf-8',
-        'Cache-Control': 'public, max-age=600, s-maxage=1200, stale-while-revalidate=86400',
-      },
-    });
+    return publicJsonWithEtag(request, { status: 'OK', videos }, 60, 300);
   }
 
   if (url.pathname === '/api/v1/public/developers') {
+    const staticData = await getStaticData();
     const developers = staticData?.developers || staticData?.settings?.developers || [];
-    return new Response(JSON.stringify({ status: 'OK', developers }), {
-      status: 200,
-      headers: {
-        'Content-Type': 'application/json; charset=utf-8',
-        'Cache-Control': 'public, max-age=1800, s-maxage=3600, stale-while-revalidate=86400',
-      },
-    });
+    return publicJsonWithEtag(request, { status: 'OK', developers }, 120, 600);
   }
 
   if (url.pathname === '/api/v1/public/faqs') {
+    const staticData = await getStaticData();
     const faqs = staticData?.settings?.website_faqs || [];
-    return new Response(JSON.stringify({ status: 'OK', faqs }), {
-      status: 200,
-      headers: {
-        'Content-Type': 'application/json; charset=utf-8',
-        'Cache-Control': 'public, max-age=1800, s-maxage=3600, stale-while-revalidate=86400',
-      },
-    });
+    return publicJsonWithEtag(request, { status: 'OK', faqs }, 120, 600);
   }
 
   return new Response(HARD_RESPONSE_BODY, {

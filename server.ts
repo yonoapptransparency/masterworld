@@ -735,20 +735,23 @@ async function startServer() {
       const html = typeof seoResult === 'string' ? seoResult : (seoResult.html || template);
       const statusCode = 200;
 
-      let cacheControl = 'public, max-age=0, s-maxage=3600, stale-while-revalidate=86400';
       const reqUrlLower = req.originalUrl.toLowerCase().split('?')[0].replace(/\/+$/, '') || '/';
+      const isStaticInfoRoute = [
+        '/about',
+        '/contact',
+        '/privacy',
+        '/terms',
+        '/ethics',
+        '/disclaimer',
+        '/notice',
+        '/responsibility',
+        '/developers',
+        '/report-removal',
+        '/faq',
+      ].includes(reqUrlLower);
 
-      if (process.env.NODE_ENV === "production") {
-        if (reqUrlLower === '/' || reqUrlLower === '' || reqUrlLower === '/new-apps' || reqUrlLower.startsWith('/category/') || reqUrlLower.startsWith('/categories')) {
-          cacheControl = 'public, max-age=300, s-maxage=3600, stale-while-revalidate=86400';
-        } else if (reqUrlLower.startsWith('/app/')) {
-          cacheControl = 'public, max-age=300, s-maxage=3600, stale-while-revalidate=86400';
-        } else if (reqUrlLower.startsWith('/news') || reqUrlLower.startsWith('/videos')) {
-          cacheControl = 'public, max-age=600, s-maxage=7200, stale-while-revalidate=86400';
-        } else if (['/about', '/contact', '/privacy', '/terms', '/ethics', '/disclaimer', '/notice', '/responsibility', '/developers', '/report-removal'].includes(reqUrlLower)) {
-          cacheControl = 'public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800';
-        }
-      }
+      // Browser always revalidates HTML via ETag (zero stale local cache after updates), while Cloudflare Edge serves fast with short SWR
+      let cacheControl = 'public, max-age=0, must-revalidate';
       const isDisallowedRoute = isNotFound ||
         reqUrlLower.startsWith('/s/') ||
         reqUrlLower.startsWith('/dl/') ||
@@ -778,7 +781,9 @@ async function startServer() {
 
       const edgeCacheDirective = isDisallowedRoute
         ? 'no-store, private'
-        : 'public, max-age=300, stale-while-revalidate=3600';
+        : isStaticInfoRoute
+        ? 'public, max-age=120, stale-while-revalidate=600'
+        : 'public, max-age=60, stale-while-revalidate=300';
 
       const responseHeaders: Record<string, string> = {
         'Content-Type': 'text/html; charset=utf-8',
@@ -802,8 +807,6 @@ async function startServer() {
       if (isNotFound || isDisallowedRoute) {
         responseHeaders['Pragma'] = 'no-cache';
         responseHeaders['Expires'] = '0';
-      } else {
-        responseHeaders['Expires'] = new Date(Date.now() + 3600000).toUTCString();
       }
 
       res.status(statusCode).set(responseHeaders).send(html);

@@ -157,6 +157,12 @@ function sanitizeSettingsForPublicClient(settings: any): any {
   return sanitizePublicSettings(settings);
 }
 
+function setFreshPublicApiCacheHeaders(res: any, edgeMaxAgeS = 60, edgeSwrS = 300): void {
+  res.setHeader('Cache-Control', 'public, max-age=0, must-revalidate');
+  res.setHeader('CDN-Cache-Control', `public, max-age=${edgeMaxAgeS}, stale-while-revalidate=${edgeSwrS}`);
+  res.setHeader('Cloudflare-CDN-Cache-Control', `public, max-age=${edgeMaxAgeS}, stale-while-revalidate=${edgeSwrS}`);
+}
+
 publicApiRouter.get('/api/v1/public/app/:slug', async (req, res) => {
   const slugParam = req.params.slug;
   if (!slugParam) {
@@ -168,9 +174,7 @@ publicApiRouter.get('/api/v1/public/app/:slug', async (req, res) => {
   const app = resolveAppSlug(slugParam, apps);
 
   if (app) {
-    res.setHeader('Cache-Control', 'public, max-age=0, s-maxage=86400, stale-while-revalidate=604800');
-    res.setHeader('CDN-Cache-Control', 'public, max-age=86400, stale-while-revalidate=604800');
-    res.setHeader('Cloudflare-CDN-Cache-Control', 'public, max-age=86400, stale-while-revalidate=604800');
+    setFreshPublicApiCacheHeaders(res, 60, 300);
     if (String(req.query.lite || '') === '1') {
       return res.json({
         status: 'OK',
@@ -200,7 +204,7 @@ publicApiRouter.get('/api/v1/public/news', async (req, res) => {
   const news = Array.isArray(rawNews)
     ? rawNews.filter((n: any) => n && n.sync_to_public !== false).map(sanitizeNewsCardForPublicList)
     : [];
-  res.setHeader('Cache-Control', 'public, max-age=300, s-maxage=600, stale-while-revalidate=86400');
+  setFreshPublicApiCacheHeaders(res, 60, 300);
   res.json({ status: 'OK', news });
 });
 
@@ -225,7 +229,7 @@ publicApiRouter.get('/api/v1/public/news/:slug', async (req, res) => {
   });
 
   if (newsItem) {
-    res.setHeader('Cache-Control', 'public, max-age=1800, s-maxage=3600, stale-while-revalidate=604800');
+    setFreshPublicApiCacheHeaders(res, 60, 300);
     return res.json({ status: 'OK', news: sanitizeNewsDetailForPublicClient(newsItem) });
   }
 
@@ -236,28 +240,28 @@ publicApiRouter.get('/api/v1/public/videos', async (req, res) => {
   const data = await fetchStoreData();
   const rawVideos = data?.videos || (staticData as any)?.videos || [];
   const videos = Array.isArray(rawVideos) ? rawVideos.filter(Boolean).map(sanitizeVideoForPublicClient) : [];
-  res.setHeader('Cache-Control', 'public, max-age=600, s-maxage=1200, stale-while-revalidate=86400');
+  setFreshPublicApiCacheHeaders(res, 60, 300);
   res.json({ status: 'OK', videos });
 });
 
 publicApiRouter.get('/api/v1/public/settings', async (req, res) => {
   const data = await fetchStoreData();
   const settings = sanitizeSettingsForPublicClient(data?.settings || (staticData as any)?.settings || {});
-  res.setHeader('Cache-Control', 'public, max-age=600, s-maxage=1800, stale-while-revalidate=86400');
+  setFreshPublicApiCacheHeaders(res, 60, 300);
   res.json({ status: 'OK', settings });
 });
 
 publicApiRouter.get('/api/v1/public/developers', async (req, res) => {
   const data = await fetchStoreData();
   const developers = data?.developers || data?.settings?.developers || (staticData as any)?.developers || [];
-  res.setHeader('Cache-Control', 'public, max-age=1800, s-maxage=3600, stale-while-revalidate=86400');
+  setFreshPublicApiCacheHeaders(res, 120, 600);
   res.json({ status: 'OK', developers });
 });
 
 publicApiRouter.get('/api/v1/public/faqs', async (req, res) => {
   const data = await fetchStoreData();
   const faqs = data?.settings?.website_faqs || (staticData as any)?.settings?.website_faqs || [];
-  res.setHeader('Cache-Control', 'public, max-age=1800, s-maxage=3600, stale-while-revalidate=86400');
+  setFreshPublicApiCacheHeaders(res, 120, 600);
   res.json({ status: 'OK', faqs });
 });
 
@@ -269,7 +273,7 @@ publicApiRouter.get('/api/v1/public/backup-data', async (req, res) => {
     const rawApps = sourceApps.filter((a: any) => a && a.sync_to_public !== false);
     const rawNews = (data?.news || (staticData as any)?.news || (staticData as any)?.mockNews || []).filter((n: any) => n && n.sync_to_public !== false);
     const rawVideos = data?.videos || (staticData as any)?.videos || (staticData as any)?.mockVideos || [];
-    res.setHeader('Cache-Control', 'public, max-age=0, s-maxage=300, stale-while-revalidate=600');
+    setFreshPublicApiCacheHeaders(res, 60, 300);
     return res.json({
       apps: Array.isArray(rawApps) ? rawApps.map((a: any) => sanitizeAppForPublicClient(a, false)) : [],
       settings: sanitizeSettingsForPublicClient(data?.settings || (staticData as any)?.settings || (staticData as any)?.mockSettings || {}),
@@ -281,7 +285,7 @@ publicApiRouter.get('/api/v1/public/backup-data', async (req, res) => {
     const fallbackApps = ((staticData as any)?.apps || (staticData as any)?.mockApps || []).filter((a: any) => a && a.sync_to_public !== false);
     const fallbackNews = ((staticData as any)?.news || (staticData as any)?.mockNews || []).filter((n: any) => n && n.sync_to_public !== false);
     const fallbackVideos = (staticData as any)?.videos || (staticData as any)?.mockVideos || [];
-    res.setHeader('Cache-Control', 'public, max-age=0, s-maxage=300');
+    setFreshPublicApiCacheHeaders(res, 30, 120);
     return res.json({
       apps: Array.isArray(fallbackApps) ? fallbackApps.map((a: any) => sanitizeAppForPublicClient(a, false)) : [],
       settings: sanitizeSettingsForPublicClient((staticData as any)?.settings || (staticData as any)?.mockSettings || {}),
@@ -300,7 +304,7 @@ publicApiRouter.get('/api/v1/public/backup-data-full', async (req, res) => {
     const rawApps = sourceApps.filter((a: any) => a && a.sync_to_public !== false);
     const rawNews = (data?.news || (staticData as any)?.news || (staticData as any)?.mockNews || []).filter((n: any) => n && n.sync_to_public !== false);
     const rawVideos = data?.videos || (staticData as any)?.videos || (staticData as any)?.mockVideos || [];
-    res.setHeader('Cache-Control', 'public, max-age=60, s-maxage=300, stale-while-revalidate=600');
+    setFreshPublicApiCacheHeaders(res, 60, 300);
     return res.json({
       apps: Array.isArray(rawApps) ? rawApps.map((a: any) => sanitizeAppForPublicClient(a, true)) : [],
       settings: sanitizeSettingsForPublicClient(data?.settings || (staticData as any)?.settings || (staticData as any)?.mockSettings || {}),
@@ -312,7 +316,7 @@ publicApiRouter.get('/api/v1/public/backup-data-full', async (req, res) => {
     const fallbackApps = ((staticData as any)?.apps || (staticData as any)?.mockApps || []).filter((a: any) => a && a.sync_to_public !== false);
     const fallbackNews = ((staticData as any)?.news || (staticData as any)?.mockNews || []).filter((n: any) => n && n.sync_to_public !== false);
     const fallbackVideos = (staticData as any)?.videos || (staticData as any)?.mockVideos || [];
-    res.setHeader('Cache-Control', 'public, max-age=60, s-maxage=300');
+    setFreshPublicApiCacheHeaders(res, 30, 120);
     return res.json({
       apps: Array.isArray(fallbackApps) ? fallbackApps.map((a: any) => sanitizeAppForPublicClient(a, true)) : [],
       settings: sanitizeSettingsForPublicClient((staticData as any)?.settings || (staticData as any)?.mockSettings || {}),

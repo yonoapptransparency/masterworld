@@ -38,9 +38,172 @@ interface DataContextType {
   updateAppDetail?: (app: AppConfig) => void;
   mergeCatalogApps?: (incomingApps: AppConfig[]) => void;
   updateNewsDetail?: (newsItem: NewsItem) => void;
+  revalidateForRoute?: (pathname: string) => void;
 }
 
 const DataContext = createContext<DataContextType | null>(null);
+
+const ROUTE_REVALIDATE_TTL_MS = 90_000;
+
+const isGatewayPathname = (pathname: string): boolean => {
+  const p = String(pathname || '').toLowerCase().replace(/\/+$/, '') || '/';
+  return (
+    p.startsWith('/moreinfo/') ||
+    p === '/moreinfo' ||
+    p.startsWith('/gateway/') ||
+    p.startsWith('/info/') ||
+    p.startsWith('/moredetail/') ||
+    p.startsWith('/download/')
+  );
+};
+
+const isConstrainedNetwork = (): boolean => {
+  if (typeof navigator === 'undefined') return false;
+  try {
+    const conn = (navigator as unknown as {
+      connection?: { saveData?: boolean; effectiveType?: string; rtt?: number; downlink?: number };
+    }).connection;
+    if (!conn) return false;
+    if (conn.saveData) return true;
+    const et = String(conn.effectiveType || '').toLowerCase();
+    if (et === 'slow-2g' || et === '2g' || et === '3g') return true;
+    if (typeof conn.rtt === 'number' && conn.rtt >= 400) return true;
+    if (typeof conn.downlink === 'number' && conn.downlink > 0 && conn.downlink < 1.5) return true;
+  } catch (_) {}
+  return false;
+};
+
+/**
+ * Resilient JSON fetcher for public endpoints:
+ * - Adaptive AbortController timeout (10s normal / 16s slow cellular) so hung sockets never lock in-flight promises.
+ * - Uses `cache: 'no-cache'` by default so browser conditional ETag (`If-None-Match` -> `304 Not Modified`)
+ *   revalidates cleanly with Cloudflare Edge without serving stale cached JSON across deployments.
+ * - Retries once on transient network errors or 5xx/Cloudflare 52x edge blips while online.
+ */
+async function fetchJsonWithRetry<T = any>(
+  url: string,
+  options: { forceNoCache?: boolean; maxRetries?: number } = {}
+): Promise<{ ok: boolean; status: number; data: T | null }> {
+  const maxRetries = options.maxRetries ?? 1;
+  const timeoutMs = isConstrainedNetwork() ? 16000 : 10000;
+
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const res = await fetch(url, {
+        headers: { Accept: 'application/json' },
+        cache: options.forceNoCache ? 'no-store' : 'no-cache',
+        signal: controller.signal,
+      });
+      clearTimeout(timer);
+
+      if (res.ok) {
+        const data = (await res.json().catch(() => null)) as T | null;
+        return { ok: true, status: res.status, data };
+      }
+
+      const isTransientStatus = res.status >= 500 || res.status === 408 || res.status === 429;
+      if (!isTransientStatus || attempt >= maxRetries || (typeof navigator !== 'undefined' && navigator.onLine === false)) {
+        return { ok: false, status: res.status, data: null };
+      }
+    } catch (_) {
+      clearTimeout(timer);
+      if (attempt >= maxRetries || (typeof navigator !== 'undefined' && navigator.onLine === false)) {
+        return { ok: false, status: 0, data: null };
+      }
+    }
+
+    const backoffMs = 350 + Math.floor(Math.random() * 250);
+    await new Promise((resolve) => setTimeout(resolve, backoffMs));
+  }
+
+  return { ok: false, status: 0, data: null };
+}
+
+const areAppSnapshotsEqual = (prev: AppConfig[], incoming: AppConfig[]): boolean => {
+  if (prev.length !== incoming.length) return false;
+  for (let i = 0; i < prev.length; i++) {
+    const p = prev[i];
+    const b = incoming[i];
+    if (!p || !b) return false;
+    if (
+      p.id !== b.id ||
+      p.slug !== b.slug ||
+      p.name !== b.name ||
+      p.icon_url !== b.icon_url ||
+      p.version !== b.version ||
+      p.file_size !== b.file_size ||
+      p.developer !== b.developer ||
+      p.category !== b.category ||
+      p.seo_title !== b.seo_title ||
+      p.seo_description !== b.seo_description ||
+      p.meta_description !== b.meta_description ||
+      p.updated_at !== b.updated_at ||
+      Boolean(p.is_coming_soon) !== Boolean(b.is_coming_soon) ||
+      (p.publish_date || '') !== (b.publish_date || '') ||
+      Boolean(p.is_new) !== Boolean(b.is_new) ||
+      Boolean(p.is_hot) !== Boolean(b.is_hot) ||
+      p.serial_number !== b.serial_number ||
+      p.rating !== b.rating ||
+      p.safety_status !== b.safety_status ||
+      (p.release_notes || '') !== (b.release_notes || '') ||
+      (p.yellow_box_msg || '') !== (b.yellow_box_msg || '') ||
+      (p.red_box_msg || '') !== (b.red_box_msg || '') ||
+      (p.idea_box_msg || '') !== (b.idea_box_msg || '') ||
+      Boolean(p.description_html) !== Boolean(b.description_html)
+    ) {
+      return false;
+    }
+  }
+  return true;
+};
+
+const areNewsSnapshotsEqual = (prev: NewsItem[], incoming: NewsItem[]): boolean => {
+  if (prev.length !== incoming.length) return false;
+  for (let i = 0; i < prev.length; i++) {
+    const p = prev[i];
+    const b = incoming[i];
+    if (!p || !b) return false;
+    if (
+      p.id !== b.id ||
+      p.slug !== b.slug ||
+      p.title !== b.title ||
+      p.updated_at !== b.updated_at ||
+      p.date !== b.date ||
+      p.image_url !== b.image_url ||
+      p.description !== b.description ||
+      p.category !== b.category ||
+      Boolean(p.sync_to_public) !== Boolean(b.sync_to_public)
+    ) {
+      return false;
+    }
+  }
+  return true;
+};
+
+const areVideoSnapshotsEqual = (prev: VideoItem[], incoming: VideoItem[]): boolean => {
+  if (prev.length !== incoming.length) return false;
+  for (let i = 0; i < prev.length; i++) {
+    const p = prev[i];
+    const b = incoming[i];
+    if (!p || !b) return false;
+    if (
+      p.id !== b.id ||
+      p.slug !== b.slug ||
+      p.title !== b.title ||
+      p.description !== b.description ||
+      p.youtube_url !== b.youtube_url ||
+      p.video_url !== b.video_url ||
+      p.thumbnail !== b.thumbnail ||
+      p.thumbnail_url !== b.thumbnail_url ||
+      p.created_at !== b.created_at
+    ) {
+      return false;
+    }
+  }
+  return true;
+};
 
 const DATA_CACHE_KEY = 'yd_public_data_cache_v5';
 
@@ -240,6 +403,13 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const videosInFlightRef = React.useRef<Promise<void> | null>(null);
   const backupInFlightRef = React.useRef<Promise<void> | null>(null);
 
+  const lastFetchedRef = React.useRef<{ apps: number; settings: number; news: number; videos: number }>({
+    apps: initialCache?.apps && Array.isArray(initialCache.apps) && initialCache.apps.length >= 50 ? Date.now() : 0,
+    settings: initialCache?.settings && Object.keys(initialCache.settings).length > 0 ? Date.now() : 0,
+    news: initialCache?.news && Array.isArray(initialCache.news) && initialCache.news.length > 0 ? Date.now() : 0,
+    videos: initialCache?.videos && Array.isArray(initialCache.videos) && initialCache.videos.length > 0 ? Date.now() : 0,
+  });
+
   const mergeSettingsIfChanged = (prev: GlobalSettings, incoming: Partial<GlobalSettings>): GlobalSettings => {
     let changed = false;
     const prevRec = prev as Record<string, any>;
@@ -252,10 +422,11 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         prevVal &&
         nextVal &&
         typeof prevVal === 'object' &&
-        typeof nextVal === 'object' &&
-        Array.isArray(prevVal) === Array.isArray(nextVal)
+        typeof nextVal === 'object'
       ) {
-        if (Array.isArray(prevVal) && prevVal.length === nextVal.length && prevVal.length === 0) continue;
+        try {
+          if (JSON.stringify(prevVal) === JSON.stringify(nextVal)) continue;
+        } catch (_) {}
       }
       changed = true;
       break;
@@ -268,15 +439,11 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (newsInFlightRef.current) return newsInFlightRef.current;
     const task = (async () => {
       try {
-        const res = await fetch('/api/v1/public/news', {
-          headers: { 'Accept': 'application/json' }
-        });
-        if (res.ok) {
-          const payload = await res.json();
-          if (payload?.news && Array.isArray(payload.news) && payload.news.length > 0) {
-            setNews(prev => mergeUniqueNews(prev, payload.news));
-            return;
-          }
+        const result = await fetchJsonWithRetry<{ news?: NewsItem[] }>('/api/v1/public/news');
+        if (result.ok && result.data?.news && Array.isArray(result.data.news) && result.data.news.length > 0) {
+          lastFetchedRef.current.news = Date.now();
+          setNews(prev => (areNewsSnapshotsEqual(prev, result.data!.news!) ? prev : mergeUniqueNews(prev, result.data!.news!)));
+          return;
         }
       } catch (e) {
         console.warn("Public news fetch warning:", e);
@@ -297,8 +464,19 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const fetchSettings = useCallback(async () => {
     if (settingsInFlightRef.current) return settingsInFlightRef.current;
     const task = (async () => {
-      // Immediately hydrate any stripped legal/static HTML fields from static dataset in 0ms
-      loadFullStaticDataset().then(full => {
+      try {
+        const result = await fetchJsonWithRetry<{ settings?: GlobalSettings }>('/api/v1/public/settings');
+        if (result.ok && result.data?.settings && Object.keys(result.data.settings).length > 0) {
+          lastFetchedRef.current.settings = Date.now();
+          setSettings(prev => mergeSettingsIfChanged(prev, result.data!.settings!));
+          return;
+        }
+      } catch (e) {
+        console.warn("Public settings fetch warning:", e);
+      }
+      // Resilient fallback only when live settings API is unavailable
+      try {
+        const full = await loadFullStaticDataset();
         if (full?.settings && Object.keys(full.settings).length > 0) {
           setSettings(prev => {
             const prevRec = prev as Record<string, any>;
@@ -307,22 +485,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
             return hasMissing ? { ...full.settings, ...prev } : prev;
           });
         }
-      }).catch(() => {});
-
-      try {
-        const res = await fetch('/api/v1/public/settings', {
-          headers: { 'Accept': 'application/json' }
-        });
-        if (res.ok) {
-          const payload = await res.json();
-          if (payload?.settings && Object.keys(payload.settings).length > 0) {
-            setSettings(prev => mergeSettingsIfChanged(prev, payload.settings));
-            return;
-          }
-        }
-      } catch (e) {
-        console.warn("Public settings fetch warning:", e);
-      }
+      } catch (_) {}
     })().finally(() => {
       settingsInFlightRef.current = null;
     });
@@ -334,15 +497,11 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (videosInFlightRef.current) return videosInFlightRef.current;
     const task = (async () => {
       try {
-        const res = await fetch('/api/v1/public/videos', {
-          headers: { 'Accept': 'application/json' }
-        });
-        if (res.ok) {
-          const payload = await res.json();
-          if (payload?.videos && Array.isArray(payload.videos) && payload.videos.length > 0) {
-            setVideos(payload.videos);
-            return;
-          }
+        const result = await fetchJsonWithRetry<{ videos?: VideoItem[] }>('/api/v1/public/videos');
+        if (result.ok && result.data?.videos && Array.isArray(result.data.videos) && result.data.videos.length > 0) {
+          lastFetchedRef.current.videos = Date.now();
+          setVideos(prev => (areVideoSnapshotsEqual(prev, result.data!.videos!) ? prev : result.data!.videos!));
+          return;
         }
       } catch (e) {
         console.warn("Public videos fetch warning:", e);
@@ -360,79 +519,51 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return task;
   }, []);
 
-  // Fetch from server backup endpoint with fast memory caching & in-flight deduplication
+  // Fetch from server backup endpoint with fast ETag revalidation, adaptive timeout/retry, & in-flight deduplication
   const fetchBackupData = useCallback(async (silent = false, forceNoCache = false) => {
     if (!forceNoCache && backupInFlightRef.current) return backupInFlightRef.current;
     const task = (async () => {
       try {
         if (!silent && appsLengthRef.current === 0) setLoading(true);
         const url = forceNoCache ? `/api/v1/public/backup-data?t=${Date.now()}` : '/api/v1/public/backup-data';
-        const res = await fetch(url, {
-          headers: { 'Accept': 'application/json' },
-          ...(forceNoCache ? { cache: 'no-store' as RequestCache } : {})
-        });
-        if (res.ok) {
-          const backup = await res.json();
-          if (backup) {
-            try {
-              // Remove legacy multi-megabyte localStorage entry if present to free browser storage and avoid main-thread stalls
-              localStorage.removeItem(DATA_CACHE_KEY);
-            } catch (e) {}
+        const result = await fetchJsonWithRetry<{
+          apps?: AppConfig[];
+          settings?: GlobalSettings;
+          news?: NewsItem[];
+          videos?: VideoItem[];
+        }>(url, { forceNoCache });
+        if (result.ok && result.data) {
+          const backup = result.data;
+          try {
+            // Remove legacy multi-megabyte localStorage entry if present to free browser storage and avoid main-thread stalls
+            localStorage.removeItem(DATA_CACHE_KEY);
+          } catch (e) {}
 
-            if (backup.apps && Array.isArray(backup.apps) && backup.apps.length >= 50) {
-              setApps(prev => {
-                if (prev.length === backup.apps.length) {
-                  const prevHasNewerOrEqual = prev.every((p, idx) => {
-                    const b = backup.apps[idx];
-                    return (
-                      b &&
-                      p.slug === b.slug &&
-                      p.name === b.name &&
-                      p.seo_title === b.seo_title &&
-                      p.updated_at === b.updated_at &&
-                      Boolean(p.is_coming_soon) === Boolean(b.is_coming_soon) &&
-                      (p.publish_date || '') === (b.publish_date || '') &&
-                      Boolean(p.is_new) === Boolean(b.is_new) &&
-                      Boolean(p.is_hot) === Boolean(b.is_hot) &&
-                      p.serial_number === b.serial_number &&
-                      p.rating === b.rating &&
-                      p.safety_status === b.safety_status &&
-                      Boolean(p.description_html) === Boolean(b.description_html)
-                    );
-                  });
-                  if (prevHasNewerOrEqual) return prev;
-                }
-                return mergeUniqueApps(prev, backup.apps);
-              });
-            } else {
-              // Server backup was incomplete or offline; guarantee 100% catalog availability from static dataset
-              loadFullStaticDataset().then(full => {
-                if (full?.apps && full.apps.length > 0) {
-                  setApps(prev => mergeUniqueApps(prev, full.apps));
-                }
-              }).catch(() => {});
-            }
-            if (backup.settings && Object.keys(backup.settings).length > 0) {
-              setSettings(prev => mergeSettingsIfChanged(prev, backup.settings));
-            }
-            if (backup.news && Array.isArray(backup.news) && backup.news.length > 0) {
-              setNews(prev => {
-                if (prev.length === backup.news.length && prev[0]?.slug === backup.news[0]?.slug && prev[0]?.updated_at === backup.news[0]?.updated_at) {
-                  return prev;
-                }
-                return mergeUniqueNews(prev, backup.news);
-              });
-            }
-            if (backup.videos && Array.isArray(backup.videos) && backup.videos.length > 0) {
-              setVideos(prev => {
-                if (prev.length === backup.videos.length && prev[0]?.id === backup.videos[0]?.id) {
-                  return prev;
-                }
-                return backup.videos;
-              });
-            }
-            setLoadedFromServer(true);
+          const now = Date.now();
+          if (backup.apps && Array.isArray(backup.apps) && backup.apps.length >= 50) {
+            lastFetchedRef.current.apps = now;
+            setApps(prev => (areAppSnapshotsEqual(prev, backup.apps!) ? prev : mergeUniqueApps(prev, backup.apps!)));
+          } else {
+            // Server backup was incomplete or offline; guarantee 100% catalog availability from static dataset
+            loadFullStaticDataset().then(full => {
+              if (full?.apps && full.apps.length > 0) {
+                setApps(prev => mergeUniqueApps(prev, full.apps));
+              }
+            }).catch(() => {});
           }
+          if (backup.settings && Object.keys(backup.settings).length > 0) {
+            lastFetchedRef.current.settings = now;
+            setSettings(prev => mergeSettingsIfChanged(prev, backup.settings!));
+          }
+          if (backup.news && Array.isArray(backup.news) && backup.news.length > 0) {
+            lastFetchedRef.current.news = now;
+            setNews(prev => (areNewsSnapshotsEqual(prev, backup.news!) ? prev : mergeUniqueNews(prev, backup.news!)));
+          }
+          if (backup.videos && Array.isArray(backup.videos) && backup.videos.length > 0) {
+            lastFetchedRef.current.videos = now;
+            setVideos(prev => (areVideoSnapshotsEqual(prev, backup.videos!) ? prev : backup.videos!));
+          }
+          setLoadedFromServer(true);
         } else {
           // Non-OK backup API response; fall back to static dataset for guaranteed catalog availability
           loadFullStaticDataset().then(full => {
@@ -457,6 +588,68 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     backupInFlightRef.current = task;
     return task;
   }, []);
+
+  // Route-scoped freshness revalidation (strictly skips gateway routes; uses lightweight ETag 304 when unchanged)
+  const revalidateForRoute = useCallback(
+    (pathname: string) => {
+      if (typeof window === 'undefined') return;
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+      if (isGatewayPathname(pathname)) return;
+
+      const p = String(pathname || '/').toLowerCase().replace(/\/+$/, '') || '/';
+      const now = Date.now();
+      const ts = lastFetchedRef.current;
+
+      const isCatalog =
+        p === '/' ||
+        p === '/new-apps' ||
+        p.startsWith('/categories') ||
+        p.startsWith('/category') ||
+        p.startsWith('/safety');
+
+      if (isCatalog) {
+        if (appsLengthRef.current < 50 || now - ts.apps > ROUTE_REVALIDATE_TTL_MS) {
+          void fetchBackupData(true);
+        } else if (p === '/' && now - ts.settings > ROUTE_REVALIDATE_TTL_MS) {
+          void fetchSettings();
+        }
+        return;
+      }
+
+      if (p === '/news' || p.startsWith('/news/')) {
+        if (now - ts.news > ROUTE_REVALIDATE_TTL_MS) {
+          void fetchNews();
+        }
+        return;
+      }
+
+      if (p === '/videos' || p.startsWith('/videos/') || p.startsWith('/video/')) {
+        if (now - ts.videos > ROUTE_REVALIDATE_TTL_MS) {
+          void fetchVideos();
+        }
+        return;
+      }
+
+      const isSettingsBackedRoute =
+        p === '/about' ||
+        p === '/contact' ||
+        p === '/privacy' ||
+        p === '/terms' ||
+        p === '/disclaimer' ||
+        p === '/notice' ||
+        p === '/ethics' ||
+        p === '/responsibility' ||
+        p === '/report-removal' ||
+        p === '/faq' ||
+        p === '/faqs' ||
+        p === '/developers';
+
+      if (isSettingsBackedRoute && now - ts.settings > ROUTE_REVALIDATE_TTL_MS) {
+        void fetchSettings();
+      }
+    },
+    [fetchBackupData, fetchNews, fetchSettings, fetchVideos]
+  );
 
   useEffect(() => {
     // Only fetch full catalog backup data on catalog routes or non-gateway routes when SSR cache was completely absent,
@@ -493,33 +686,50 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, [fetchBackupData, initialCache]);
 
-  // Ensure full catalog is loaded if user navigates to catalog listing routes, opens search, or receives live catalog update
+  // Ensure full catalog is loaded if user navigates to catalog listing routes, opens search, regains network, or receives live catalog update
   useEffect(() => {
     if (typeof window === 'undefined') return;
+    let hiddenAt = 0;
     const checkCatalogRoute = () => {
-      const p = window.location.pathname.toLowerCase().replace(/\/+$/, '') || '/';
-      const isCatalog = p === '/' || p === '/new-apps' || p.startsWith('/categories') || p.startsWith('/category') || p.startsWith('/safety');
-      if (isCatalog && appsLengthRef.current < 50) {
-        fetchBackupData(true);
-      }
+      revalidateForRoute(window.location.pathname);
     };
     const handleSearchOpen = () => {
+      if (isGatewayPathname(window.location.pathname)) return;
       if (appsLengthRef.current < 50) {
         fetchBackupData(true);
       }
     };
     const handleCatalogUpdated = () => {
+      if (isGatewayPathname(window.location.pathname)) return;
       fetchBackupData(true, true);
+    };
+    const handleOnline = () => {
+      if (isGatewayPathname(window.location.pathname)) return;
+      revalidateForRoute(window.location.pathname);
+    };
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        hiddenAt = Date.now();
+      } else if (document.visibilityState === 'visible' && hiddenAt > 0 && Date.now() - hiddenAt > 120_000) {
+        hiddenAt = 0;
+        if (!isGatewayPathname(window.location.pathname)) {
+          revalidateForRoute(window.location.pathname);
+        }
+      }
     };
     window.addEventListener('popstate', checkCatalogRoute);
     window.addEventListener('open-search-modal', handleSearchOpen);
     window.addEventListener('rd-catalog-updated', handleCatalogUpdated);
+    window.addEventListener('online', handleOnline);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
     return () => {
       window.removeEventListener('popstate', checkCatalogRoute);
       window.removeEventListener('open-search-modal', handleSearchOpen);
       window.removeEventListener('rd-catalog-updated', handleCatalogUpdated);
+      window.removeEventListener('online', handleOnline);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
-  }, [fetchBackupData]);
+  }, [fetchBackupData, revalidateForRoute]);
 
   const resolvedSettings = React.useMemo(() => {
     const defaultLogo = "https://res.cloudinary.com/diewalae4/image/upload/v1786624142/1000134293_sbicyb.png";
@@ -546,24 +756,14 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       );
       if (index >= 0) {
         const existing = prevApps[index];
-        if (
-          existing.description_html === updatedApp.description_html &&
-          existing.features_html === updatedApp.features_html &&
-          existing.updated_at === updatedApp.updated_at &&
-          existing.version === updatedApp.version &&
-          Boolean(existing.is_coming_soon) === Boolean(updatedApp.is_coming_soon) &&
-          (existing.publish_date || '') === (updatedApp.publish_date || '') &&
-          Boolean(existing.is_new) === Boolean(updatedApp.is_new) &&
-          Boolean(existing.is_hot) === Boolean(updatedApp.is_hot) &&
-          existing.name === updatedApp.name &&
-          existing.category === updatedApp.category &&
-          existing.rating === updatedApp.rating &&
-          existing.safety_status === updatedApp.safety_status
-        ) {
-          return prevApps;
-        }
+        const merged = { ...existing, ...updatedApp };
+        try {
+          if (JSON.stringify(existing) === JSON.stringify(merged)) {
+            return prevApps;
+          }
+        } catch (_) {}
         const next = [...prevApps];
-        next[index] = { ...next[index], ...updatedApp };
+        next[index] = merged;
         return next;
       }
       return [...prevApps, updatedApp];
@@ -614,6 +814,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     updateAppDetail,
     mergeCatalogApps,
     updateNewsDetail,
+    revalidateForRoute,
 
     // Dummy admin handlers for public view interface compliance
     saveSettings: async () => {},
@@ -628,7 +829,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     fetchSettings,
     fetchNews,
     fetchVideos,
-  }), [apps, resolvedSettings, news, videos, loading, loadedFromServer, isLive, fetchBackupData, fetchSettings, fetchNews, fetchVideos, updateAppDetail, mergeCatalogApps, updateNewsDetail]);
+  }), [apps, resolvedSettings, news, videos, loading, loadedFromServer, isLive, fetchBackupData, fetchSettings, fetchNews, fetchVideos, updateAppDetail, mergeCatalogApps, updateNewsDetail, revalidateForRoute]);
 
   return (
     <DataContext.Provider value={value}>

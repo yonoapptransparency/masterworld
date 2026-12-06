@@ -12,12 +12,16 @@ export const AppDetails = lazyWithRetry(() => import('../pages/AppDetails'));
 
 // Ultra-fast in-memory cache mapping normalized slugs and IDs to full app specs
 export const appDetailMemoryCache = new Map<string, any>();
+const appDetailFetchedAt = new Map<string, number>();
+const PREFETCH_TTL_MS = 120_000;
 
 // In-flight request tracking to deduplicate concurrent network roundtrips
 const inFlightFetches = new Map<string, Promise<any>>();
-const prefetchedKeys = new Set<string>();
+const prefetchedAtMap = new Map<string, number>();
 const warmedIconUrls = new Set<string>();
 const MAX_WARMED_ICONS = 150;
+
+const isEntryFresh = (ts?: number): boolean => Boolean(ts && Date.now() - ts < PREFETCH_TTL_MS);
 
 /**
  * Preload AppDetails component chunk and rich JSON payload ahead of time
@@ -37,7 +41,8 @@ export const preloadAppDetails = (slugOrApp?: string | { slug?: string; id?: str
     // Synchronously store passed app object in memory cache right away for 0ms transition
     if (rawSlug) {
       const k = String(rawSlug).toLowerCase().trim();
-      if (!appDetailMemoryCache.has(k) || (slugOrApp.description_html && !appDetailMemoryCache.get(k)?.description_html)) {
+      const existing = appDetailMemoryCache.get(k);
+      if (!existing || (slugOrApp.description_html && !existing.description_html) || !isEntryFresh(appDetailFetchedAt.get(k))) {
         appDetailMemoryCache.set(k, slugOrApp);
         if (slugOrApp.slug) appDetailMemoryCache.set(String(slugOrApp.slug).toLowerCase().trim(), slugOrApp);
         if (slugOrApp.id) appDetailMemoryCache.set(String(slugOrApp.id).toLowerCase().trim(), slugOrApp);
@@ -63,14 +68,14 @@ export const preloadAppDetails = (slugOrApp?: string | { slug?: string; id?: str
     } catch (_) {}
   }
 
-  // 2. If already cached in memory with rich description_html, no network fetch needed
+  // 2. If already cached in memory with rich description_html AND still within 120s TTL, no network fetch needed
   const existingCached = appDetailMemoryCache.get(cleanKey);
-  if (existingCached && existingCached.description_html) {
+  if (existingCached && existingCached.description_html && isEntryFresh(appDetailFetchedAt.get(cleanKey))) {
     return;
   }
 
-  // 3. If fetch is already in flight or prefetched, reuse existing promise
-  if (inFlightFetches.has(cleanKey) || prefetchedKeys.has(cleanKey)) {
+  // 3. If fetch is already in flight or freshly prefetched within TTL, reuse existing state
+  if (inFlightFetches.has(cleanKey) || isEntryFresh(prefetchedAtMap.get(cleanKey))) {
     return;
   }
 
@@ -79,11 +84,18 @@ export const preloadAppDetails = (slugOrApp?: string | { slug?: string; id?: str
     import('../pages/AppDetails');
   } catch (_) {}
 
-  prefetchedKeys.add(cleanKey);
+  prefetchedAtMap.set(cleanKey, Date.now());
 
   if (typeof window !== 'undefined' && 'fetch' in window) {
     const url = `/api/v1/public/app/${encodeURIComponent(cleanKey)}`;
-    const fetchPromise = window.fetch(url, { priority: 'low' } as RequestInit)
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 10000);
+    const fetchPromise = window.fetch(url, {
+      priority: 'low',
+      cache: 'no-cache',
+      headers: { Accept: 'application/json' },
+      signal: controller.signal,
+    } as RequestInit)
       .then(res => {
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         return res.json();
@@ -91,9 +103,19 @@ export const preloadAppDetails = (slugOrApp?: string | { slug?: string; id?: str
       .then(data => {
         if (data?.status === 'OK' && data?.app) {
           const app = data.app;
+          const now = Date.now();
           appDetailMemoryCache.set(cleanKey, app);
-          if (app.slug) appDetailMemoryCache.set(String(app.slug).toLowerCase().trim(), app);
-          if (app.id) appDetailMemoryCache.set(String(app.id).toLowerCase().trim(), app);
+          appDetailFetchedAt.set(cleanKey, now);
+          if (app.slug) {
+            const s = String(app.slug).toLowerCase().trim();
+            appDetailMemoryCache.set(s, app);
+            appDetailFetchedAt.set(s, now);
+          }
+          if (app.id) {
+            const idKey = String(app.id).toLowerCase().trim();
+            appDetailMemoryCache.set(idKey, app);
+            appDetailFetchedAt.set(idKey, now);
+          }
 
           // Dispatch event so any currently mounted components can consume it immediately
           if (typeof window !== 'undefined') {
@@ -101,14 +123,15 @@ export const preloadAppDetails = (slugOrApp?: string | { slug?: string; id?: str
           }
           return app;
         }
-        prefetchedKeys.delete(cleanKey);
+        prefetchedAtMap.delete(cleanKey);
         return null;
       })
       .catch(() => {
-        prefetchedKeys.delete(cleanKey);
+        prefetchedAtMap.delete(cleanKey);
         return null;
       })
       .finally(() => {
+        clearTimeout(timeoutId);
         inFlightFetches.delete(cleanKey);
       });
 
@@ -126,6 +149,15 @@ export const getPrefetchedApp = (slugOrId: string): any | null => {
 };
 
 /**
+ * Returns true if the cached entry for this slug was fetched within the freshness TTL
+ */
+export const isPrefetchedAppFresh = (slugOrId: string): boolean => {
+  if (!slugOrId) return false;
+  const cleanKey = String(slugOrId).toLowerCase().trim();
+  return isEntryFresh(appDetailFetchedAt.get(cleanKey));
+};
+
+/**
  * Retrieves in-flight fetch promise for this app if one was initiated during prefetch
  */
 export const getInFlightAppFetch = (slugOrId: string): Promise<any> | null => {
@@ -140,6 +172,7 @@ export const getInFlightAppFetch = (slugOrId: string): Promise<any> | null => {
  */
 export const clearPrefetchedAppsCache = (): void => {
   appDetailMemoryCache.clear();
+  appDetailFetchedAt.clear();
   inFlightFetches.clear();
-  prefetchedKeys.clear();
+  prefetchedAtMap.clear();
 };

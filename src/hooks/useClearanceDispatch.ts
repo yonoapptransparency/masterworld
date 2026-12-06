@@ -45,6 +45,24 @@ function utf8ToBase64Url(json: string): string {
   return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
 }
 
+function isConstrainedNetwork(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  try {
+    const conn = (navigator as unknown as {
+      connection?: { saveData?: boolean; effectiveType?: string; rtt?: number; downlink?: number };
+    }).connection;
+    if (!conn) return false;
+    if (conn.saveData) return true;
+    const et = String(conn.effectiveType || '').toLowerCase();
+    if (et === 'slow-2g' || et === '2g' || et === '3g') return true;
+    if (typeof conn.rtt === 'number' && conn.rtt >= 400) return true;
+    if (typeof conn.downlink === 'number' && conn.downlink > 0 && conn.downlink < 1.5) return true;
+  } catch {
+    // Ignore capability read errors
+  }
+  return false;
+}
+
 export function useClearanceDispatch({
   appId,
   nv,
@@ -242,13 +260,17 @@ export function useClearanceDispatch({
 
       const controller = new AbortController();
       activeAbortRef.current = controller;
-      const timeoutId = setTimeout(() => controller.abort(), CLEARANCE_FETCH_TIMEOUT_MS);
+      const clearanceTimeoutMs = isConstrainedNetwork()
+        ? CLEARANCE_FETCH_TIMEOUT_MS
+        : Math.min(CLEARANCE_FETCH_TIMEOUT_MS, 16000);
+      const timeoutId = setTimeout(() => controller.abort(), clearanceTimeoutMs);
 
       try {
         const reqInit: RequestInit & { priority?: string } = {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           credentials: 'same-origin',
+          cache: 'no-store',
           body: JSON.stringify({ token: encodedToken, cf }),
           signal: controller.signal,
           priority: 'high',
@@ -292,7 +314,7 @@ export function useClearanceDispatch({
           destinationUrl = null;
           setTimeout(() => {
             setFlightState(false);
-          }, 1500);
+          }, 4500);
           return;
         }
 

@@ -174,7 +174,8 @@ const preflightSessionCache = new Map<
 
 async function fetchSessionInitOnce(
   safeAppId: string,
-  externalSignal?: AbortSignal
+  externalSignal?: AbortSignal,
+  attempt = 0
 ): Promise<SessionInitOutcome> {
   const startedAtMs = Date.now();
   const controller = new AbortController();
@@ -199,8 +200,19 @@ async function fetchSessionInitOnce(
     externalSignal.addEventListener('abort', onExternalAbort, { once: true });
   }
 
-  const initTimeoutMs = isConstrainedClient()
-    ? Math.max(SESSION_INIT_TIMEOUT_MS, 22000)
+  // Progressive per-attempt timeout: fail fast on a single dropped 4G packet (Attempt 0),
+  // then expand patiently on retries for congested 2G/3G links.
+  const constrained = isConstrainedClient();
+  const initTimeoutMs = constrained
+    ? attempt === 0
+      ? 9000
+      : attempt === 1
+      ? 14000
+      : Math.max(SESSION_INIT_TIMEOUT_MS, 22000)
+    : attempt === 0
+    ? 5500
+    : attempt === 1
+    ? 9000
     : SESSION_INIT_TIMEOUT_MS;
   const timer = setTimeout(() => controller.abort(), initTimeoutMs);
   try {
@@ -208,6 +220,7 @@ async function fetchSessionInitOnce(
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       credentials: 'same-origin',
+      cache: 'no-store',
       body: JSON.stringify({ appId: safeAppId }),
       signal: controller.signal,
       priority: 'high',
@@ -555,7 +568,11 @@ export function useTurnstileVerification({
           sessionInitPromise = cachedPreflight.promise;
         } else {
           preflightSessionCache.delete(safeAppId);
-          sessionInitPromise = fetchSessionInitOnce(safeAppId, abortController.signal);
+          sessionInitPromise = fetchSessionInitOnce(
+            safeAppId,
+            abortController.signal,
+            retryCountRef.current
+          );
         }
 
         initResponseTimeRef.current = Date.now();
@@ -573,7 +590,7 @@ export function useTurnstileVerification({
 
         // If a pre-warmed request failed due to a transient blip during navigation, transparently retry once right away
         if (!initOutcome.ok && !initOutcome.aborted && initOutcome.status !== 404 && cachedPreflight) {
-          initOutcome = await fetchSessionInitOnce(safeAppId, abortController.signal);
+          initOutcome = await fetchSessionInitOnce(safeAppId, abortController.signal, 1);
           if (isStale()) return;
         }
 
@@ -688,8 +705,8 @@ export function useTurnstileVerification({
               scriptAttemptStartMs = Date.now();
               ensureTurnstileScriptLoaded(true, false);
             }
-            // s.onload triggers renderTurnstileWidget immediately at 0ms; 250ms fallback saves 80% timer wakeups on low-end CPUs
-            scriptWaitTimerRef.current = setTimeout(renderTurnstileWidget, 250);
+            // s.onload triggers renderTurnstileWidget immediately at 0ms; 120ms fallback keeps mount snappy without excessive CPU wakeups
+            scriptWaitTimerRef.current = setTimeout(renderTurnstileWidget, 120);
             return;
           }
 

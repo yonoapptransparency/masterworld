@@ -54,6 +54,7 @@ export interface GateRequestContext {
   };
   adapter: 'cloudflare' | 'express' | 'vercel';
   env: Record<string, string | undefined>;
+  waitUntil?: (promise: Promise<unknown>) => void;
 }
 
 export interface GateResponse {
@@ -335,12 +336,29 @@ function getUtcDateStamp(): string {
   return `${y}${m}${day}`;
 }
 
+function scheduleBackgroundTask(
+  promise: Promise<unknown>,
+  waitUntil?: (p: Promise<unknown>) => void
+): void {
+  const safePromise = promise.catch(() => {});
+  if (typeof waitUntil === 'function') {
+    try {
+      waitUntil(safePromise);
+      return;
+    } catch {
+      // Fallback to fire-and-forget if runtime rejects waitUntil
+    }
+  }
+  void safePromise;
+}
+
 function emitGateCounter(
   env: Record<string, string | undefined>,
   gate: string,
   signal: string,
   outcome: 'pass' | 'fail',
-  family: string
+  family: string,
+  waitUntil?: (p: Promise<unknown>) => void
 ): void {
   // Sample pass counters 1-in-10 (increment by 10); always record fail counters (§5.7)
   if (outcome === 'pass' && Math.random() >= 0.1) return;
@@ -348,12 +366,15 @@ function emitGateCounter(
   const dateStr = getUtcDateStamp();
   const key = `gate:${gate}:${signal}:${outcome}:${dateStr}:${family || 'unknown'}`;
   const ttlS = 14 * 86400;
-  void runRedisPipeline(
-    [
-      ['INCRBY', key, inc],
-      ['EXPIRE', key, ttlS],
-    ],
-    env
+  scheduleBackgroundTask(
+    runRedisPipeline(
+      [
+        ['INCRBY', key, inc],
+        ['EXPIRE', key, ttlS],
+      ],
+      env
+    ),
+    waitUntil
   );
 }
 
@@ -1666,14 +1687,17 @@ export async function handleSessionClearance(ctx: GateRequestContext): Promise<G
     };
   }
 
-  void runRedisPipeline(
-    [
-      ['INCR', `issued:${appId}:${dateStamp}`],
-      ['EXPIRE', `issued:${appId}:${dateStamp}`, 172800],
-    ],
-    ctx.env
+  scheduleBackgroundTask(
+    runRedisPipeline(
+      [
+        ['INCR', `issued:${appId}:${dateStamp}`],
+        ['EXPIRE', `issued:${appId}:${dateStamp}`, 172800],
+      ],
+      ctx.env
+    ),
+    ctx.waitUntil
   );
-  emitGateCounter(ctx.env, 'G7', 'issued', 'pass', family);
+  emitGateCounter(ctx.env, 'G7', 'issued', 'pass', family, ctx.waitUntil);
 
   return {
     status: 200,
