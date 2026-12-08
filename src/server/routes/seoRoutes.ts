@@ -116,7 +116,7 @@ seoRouter.get(['/sitemap-developers.xml', '/sitemap_developers.xml', '/sitemap-d
 seoRouter.get(['/sitemap-categories.xml', '/sitemap_categories.xml', '/sitemap-categories.xml.gz', '/sitemap_categories.xml.gz'], async (req, res) => {
   const data = await getLiveData();
   const latestAppDate = getLatestItemDate(data.apps || []);
-  const categories = extractCanonicalCategories(data.apps || []);
+  const categories = extractCanonicalCategories(data.apps || [], data.settings?.categories);
   const categoryEntries = categories.map((cat) => `  <url>\n    <loc>${HOST}/category/${cat.slug}</loc>\n    <lastmod>${latestAppDate}</lastmod>\n    <changefreq>weekly</changefreq>\n    <priority>0.7</priority>\n  </url>`).join('\n');
   const xml = `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">

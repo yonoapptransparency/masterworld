@@ -11,6 +11,15 @@ import { optimizeInitialDataForRoute } from './seo/initialDataOptimizer';
 import { getPagePreRender } from './seo/preRenderEngine';
 import { getCriticalCss, getCompiledViteCssTag } from './seo/criticalCss';
 import { getLocalFallbackReviewsForApp } from './seo/reviewFallback';
+import {
+  HOME_MAX_APPS,
+  resolveCategoryLabel,
+  getCategorySeo,
+  buildCategoryTitle,
+  buildCategoryDescription,
+  getCategorySummaryList,
+  matchesCategoryFilter,
+} from './lib/categorySeo';
 
 export { resolveAppSlug, SLUG_ALIAS_MAP };
 export { getField, getSafeFirebaseConfig, syncFromFirestore, getOgImageUrl, getYoutubeThumbnail };
@@ -171,6 +180,9 @@ async function doFetchStoreData() {
     if (!mergedSettings.categories || mergedSettings.categories.length === 0) {
       mergedSettings.categories = rawLiveSettings.categories || rawStaticSettings.categories || [];
     }
+    if (!mergedSettings.category_seo || Object.keys(mergedSettings.category_seo).length === 0) {
+      mergedSettings.category_seo = rawLiveSettings.category_seo || rawStaticSettings.category_seo || {};
+    }
     if (!mergedSettings.banners || mergedSettings.banners.length === 0) {
       mergedSettings.banners = rawLiveSettings.banners || rawStaticSettings.banners || [];
     }
@@ -285,7 +297,7 @@ export async function injectSeoTags(template: string, urlPath: string, hostUrl?:
   const siteTitle = getField(settings, 'site_title') || 'RummyDex';
   let title = getField(settings, 'seo_title') || getField(settings, 'meta_title') || siteTitle;
   let description = getField(settings, 'seo_description') || getField(settings, 'meta_description', '');
-  const keywords = getField(settings, 'seo_keywords', '');
+  let keywords = getField(settings, 'seo_keywords', '');
 
   const initialOrigin = 'https://www.rummydex.com';
   const siteOgInfo = resolveSiteOgImage(settings, initialOrigin);
@@ -318,7 +330,7 @@ export async function injectSeoTags(template: string, urlPath: string, hostUrl?:
       const sa = parseInt(getField(a, 'serial_number', '999999'), 10);
       const sb = parseInt(getField(b, 'serial_number', '999999'), 10);
       return (!isNaN(sa) && sa > 0 ? sa : 999999) - (!isNaN(sb) && sb > 0 ? sb : 999999);
-    });
+    }).slice(0, HOME_MAX_APPS);
     const newAppsOnHome = sortedHomeApps.filter((a: any) => a.is_new === true || (a.is_new && a.is_new.booleanValue === true));
     const topLcpApp = newAppsOnHome[0] || sortedHomeApps[0];
     if (topLcpApp) {
@@ -351,30 +363,20 @@ export async function injectSeoTags(template: string, urlPath: string, hostUrl?:
     title = getField(settings, 'categories_meta_title') || `App Categories & Genres`;
     description = getField(settings, 'categories_meta_description') || `Browse all gaming and entertainment application categories.`;
     customCanonicalUrl = `https://www.rummydex.com/categories`;
-    const excludedCatTokens = new Set(['all apps', 'all', 'apps', 'general']);
-    const catMap = new Map<string, string>();
-    for (const a of apps) {
-      const rawCat = getField(a, 'category', '');
-      if (!rawCat) continue;
-      const parts = rawCat.split(',').map((p: string) => p.trim()).filter(Boolean);
-      for (const p of parts) {
-        if (excludedCatTokens.has(p.toLowerCase())) continue;
-        const slug = p.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
-        if (slug && !catMap.has(slug)) {
-          catMap.set(slug, p);
-        }
-      }
-    }
-    const catEntries = Array.from(catMap.entries());
-    collectionItems = (catEntries.length > 0 ? catEntries : [
-      ['card-apps', 'Card Apps'],
-      ['yono-apps', 'Yono Apps'],
-      ['entertainment', 'Entertainment']
-    ]).map(([cSlug, cName]) => ({
-      name: cName,
-      url: `https://www.rummydex.com/category/${cSlug}`,
-      description: `Browse ${cName} applications and reviews`
-    }));
+    const normalizedCatApps = apps.map((a: any) => ({ category: getField(a, 'category', '') }));
+    const catSummaryList = getCategorySummaryList(normalizedCatApps, settings?.categories);
+    collectionItems = (catSummaryList.length > 0 ? catSummaryList : [
+      { slug: 'card-apps', name: 'Card Apps', count: 0 },
+      { slug: 'yono-apps', name: 'Yono Apps', count: 0 },
+      { slug: 'entertainment', name: 'Entertainment', count: 0 }
+    ]).map((cat) => {
+      const catSeo = getCategorySeo(settings, cat.slug) || getCategorySeo(settings, cat.name);
+      return {
+        name: cat.name,
+        url: `https://www.rummydex.com/category/${cat.slug}`,
+        description: catSeo?.meta_description || `Browse ${cat.name} applications and reviews`
+      };
+    });
     breadcrumbItems = [
       { name: 'Home', url: 'https://www.rummydex.com' },
       { name: 'Categories', url: 'https://www.rummydex.com/categories' }
@@ -382,18 +384,24 @@ export async function injectSeoTags(template: string, urlPath: string, hostUrl?:
   } else if (cleanPathLower.startsWith('/category/') || cleanPathLower.startsWith('/categories/')) {
     const rawCatSlug = cleanPathLower.replace(/^\/(category|categories)\/?/, '').replace(/^\/|\/$/g, '');
     const catName = rawCatSlug
-      ? rawCatSlug.split(/[-_]+/).map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ')
+      ? resolveCategoryLabel(rawCatSlug, settings.categories, apps)
       : 'All Categories';
+    const catSeo = rawCatSlug ? getCategorySeo(settings, rawCatSlug) || getCategorySeo(settings, catName) : null;
     pageType = 'collection';
-    title = `${catName} - Download & Reviews`;
-    description = `Explore top ${catName}, verified reviews, download ratings, and bonus updates.`;
+    title = buildCategoryTitle(catName, catSeo);
+    description = buildCategoryDescription(catName, catSeo);
+    if (catSeo?.seo_keywords) {
+      keywords = catSeo.seo_keywords;
+    }
     customCanonicalUrl = `https://www.rummydex.com/category/${rawCatSlug || 'all'}`;
-    const categoryApps = apps.filter((a: any) => {
-      const cat = getField(a, 'category', '');
-      if (!cat) return false;
-      const cats = cat.split(',').map((c: string) => c.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, ''));
-      return cats.some((c: string) => c === rawCatSlug || c.includes(rawCatSlug) || rawCatSlug.includes(c));
-    }).slice(0, 20);
+    const categoryApps = apps
+      .filter((a: any) => matchesCategoryFilter(getField(a, 'category', ''), rawCatSlug))
+      .sort((a: any, b: any) => {
+        const sa = parseInt(getField(a, 'serial_number', '999999'), 10);
+        const sb = parseInt(getField(b, 'serial_number', '999999'), 10);
+        return (!isNaN(sa) && sa > 0 ? sa : 999999) - (!isNaN(sb) && sb > 0 ? sb : 999999);
+      })
+      .slice(0, 20);
     collectionItems = (categoryApps.length > 0 ? categoryApps : apps.slice(0, 20)).map((a: any) => ({
       name: getField(a, 'name'),
       url: `https://www.rummydex.com/app/${getField(a, 'slug')}`,

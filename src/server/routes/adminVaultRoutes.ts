@@ -195,7 +195,8 @@ function flushMergedDataToDisk(data: any, prebuilt?: { serverBackupPayload: any;
     const edgeManifest = buildEdgeRouteManifest({
       apps: publicApps,
       news: publicNews,
-      videos: publicStaticPayload.videos
+      videos: publicStaticPayload.videos,
+      settings: publicSettings
     });
     writeFileAtomic(edgeManifestPath, JSON.stringify(edgeManifest));
   } catch (e) {

@@ -700,6 +700,7 @@ function getSimilarAppsForApp(targetApp: any, baseApps: any[]): any[] {
   } else if (isHomePage) {
     allowedKeys = [
       ...baseSiteKeys,
+      'category_seo',
       'seo_title', 'seo_description', 'seo_keywords', 'meta_title', 'meta_description',
       'hero_title_text', 'hero_title_subtitle', 'hero_title_color', 'hero_title_animation',
       'hero_title_visible', 'hero_title_style', 'portal_heading', 'secure_index_title',
@@ -708,7 +709,7 @@ function getSimilarAppsForApp(targetApp: any, baseApps: any[]): any[] {
   } else if (cleanPathLower === '/new-apps') {
     allowedKeys = [...baseSiteKeys, 'new_apps_meta_title', 'new_apps_meta_description', 'seo_keywords'];
   } else if (cleanPathLower === '/categories' || cleanPathLower.startsWith('/category/')) {
-    allowedKeys = [...baseSiteKeys, 'categories_meta_title', 'categories_meta_description', 'seo_keywords'];
+    allowedKeys = [...baseSiteKeys, 'category_seo', 'categories_meta_title', 'categories_meta_description', 'seo_keywords'];
   } else if (cleanPathLower === '/about') {
     allowedKeys = [...baseSiteKeys, 'about_meta_title', 'about_meta_description', 'about_content', 'about_us'];
   } else if (cleanPathLower === '/contact') {
@@ -743,18 +744,35 @@ function getSimilarAppsForApp(targetApp: any, baseApps: any[]): any[] {
     'ethics_discrimination_text', 'disclaimer_text'
   ]);
 
+  const stripUnsafeMarkup = (htmlStr: string) =>
+    htmlStr
+      .replace(/<!DOCTYPE[^>]*>/gi, '')
+      .replace(/<head\b[^>]*>[\s\S]*?<\/head>/gi, '')
+      .replace(/<\/?(html|head|body)[^>]*>/gi, '')
+      .replace(/<(meta|link)\b[^>]*>/gi, '')
+      .replace(/<style[^>]*>[\s\S]*?<\/style>/gi, '')
+      .replace(/<script[^>]*>[\s\S]*?<\/script>/gi, '')
+      .trim();
+
   for (const k of allowedKeys) {
     if (rawSettings[k] !== undefined) {
       const val = rawSettings[k];
       if (htmlContentKeys.has(k) && typeof val === 'string' && val.length > 0) {
-        optimizedSettings[k] = val
-          .replace(/<!DOCTYPE[^>]*>/gi, '')
-          .replace(/<head\b[^>]*>[\s\S]*?<\/head>/gi, '')
-          .replace(/<\/?(html|head|body)[^>]*>/gi, '')
-          .replace(/<(meta|link)\b[^>]*>/gi, '')
-          .replace(/<style[^>]*>[\s\S]*?<\/style>/gi, '')
-          .replace(/<script[^>]*>[\s\S]*?<\/script>/gi, '')
-          .trim();
+        optimizedSettings[k] = stripUnsafeMarkup(val);
+      } else if (k === 'category_seo' && val && typeof val === 'object' && !Array.isArray(val)) {
+        const cleanCatSeo: Record<string, any> = {};
+        for (const [slug, entry] of Object.entries(val)) {
+          if (!entry || typeof entry !== 'object') continue;
+          const e = entry as Record<string, any>;
+          cleanCatSeo[slug] = {
+            ...(typeof e.meta_title === 'string' && e.meta_title.trim() ? { meta_title: e.meta_title.trim() } : {}),
+            ...(typeof e.meta_description === 'string' && e.meta_description.trim() ? { meta_description: e.meta_description.trim() } : {}),
+            ...(typeof e.heading === 'string' && e.heading.trim() ? { heading: e.heading.trim() } : {}),
+            ...(typeof e.seo_keywords === 'string' && e.seo_keywords.trim() ? { seo_keywords: e.seo_keywords.trim() } : {}),
+            ...(typeof e.explanation === 'string' && e.explanation.trim() ? { explanation: stripUnsafeMarkup(e.explanation) } : {}),
+          };
+        }
+        optimizedSettings[k] = cleanCatSeo;
       } else {
         optimizedSettings[k] = val;
       }

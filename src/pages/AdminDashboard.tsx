@@ -116,13 +116,14 @@ export default function AdminDashboard() {
     bannerScrollSeconds, setBannerScrollSeconds,
     videosList, setVideosList,
     categoriesList, setCategoriesList,
+    categorySeoMap,
     quickLinksList, setQuickLinksList,
     websiteFaqsList, setWebsiteFaqsList,
     developersList, setDevelopersList,
     newCatInput, setNewCatInput,
     handleAddBanner, handleBannerChange, handleDeleteBanner, handleClearAllBanners,
     handleAddNews, handleNewsChange, handleDeleteNews,
-    handleAddCategory, handleRemoveCategory,
+    handleAddCategory, handleRemoveCategory, handleCategorySeoChange,
     handleAddVideo, handleDeleteVideo, handleVideosChange,
     handleAddWebsiteFaq, handleRemoveWebsiteFaq, handleWebsiteFaqChange,
     handleAddQuickLink, handleRemoveQuickLink, handleQuickLinkChange,
@@ -356,10 +357,11 @@ export default function AdminDashboard() {
     banners,
     banner_scroll_seconds: bannerScrollSeconds,
     categories: categoriesList,
+    category_seo: categorySeoMap,
     quick_links: quickLinksList,
     website_faqs: websiteFaqsList,
     developers: developersList
-  }), [settings, banners, bannerScrollSeconds, categoriesList, quickLinksList, websiteFaqsList, developersList]);
+  }), [settings, banners, bannerScrollSeconds, categoriesList, categorySeoMap, quickLinksList, websiteFaqsList, developersList]);
 
   const currentBase = window.location.pathname.toLowerCase().startsWith('/masterworld') ? 'masterworld' : adminPath;
   if (checkingAuth) {
@@ -432,7 +434,7 @@ export default function AdminDashboard() {
           <AdminTabContent 
             activeTab={activeTab} appsList={appsList} newsList={newsList} banners={banners} videosList={videosList}
             bannerScrollSeconds={bannerScrollSeconds} setBannerScrollSeconds={setBannerScrollSeconds}
-            categoriesList={categoriesList} quickLinksList={quickLinksList} websiteFaqsList={websiteFaqsList} developersList={developersList}
+            categoriesList={categoriesList} categorySeoMap={categorySeoMap} quickLinksList={quickLinksList} websiteFaqsList={websiteFaqsList} developersList={developersList}
             settings={mergedSettings} gitConfig={gitConfig} db={db} saving={saving} setSaving={setSaving} editingAppId={editingAppId}
             setEditingAppId={setEditingAppId}
             handleDeleteApp={handleDeleteApp} handleSaveApp={handleSaveApp} handleTogglePublicSync={handleTogglePublicSync} handleSaveSettings={handleSaveSettingsBase} 
@@ -472,7 +474,7 @@ export default function AdminDashboard() {
                 setSaving(false);
               }
             }}
-            handleSaveCategories={(e) => { e.preventDefault(); handleSaveSettingsBase({ categories: categoriesList }); }}
+            handleSaveCategories={(e) => { e.preventDefault(); handleSaveSettingsBase({ categories: categoriesList, category_seo: categorySeoMap }); }}
             handleSaveQuickLinks={(e) => { e.preventDefault(); handleSaveSettingsBase({ quick_links: quickLinksList }); }}
             handleSaveWebsiteFaqs={(e) => { e.preventDefault(); handleSaveSettingsBase({ website_faqs: websiteFaqsList }); }}
             handleSaveDevelopers={(e) => { e.preventDefault(); handleSaveSettingsBase({ developers: developersList }); }}

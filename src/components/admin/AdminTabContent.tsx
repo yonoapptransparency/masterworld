@@ -77,6 +77,7 @@ interface AdminTabContentProps {
   setBannerScrollSeconds?: (seconds: number) => void;
   videosList: any[];
   categoriesList: string[];
+  categorySeoMap?: Record<string, any>;
   quickLinksList: any[];
   websiteFaqsList: any[];
   developersList: any[];
@@ -116,6 +117,7 @@ interface AdminTabContentProps {
   handleDeleteNews: (id: string) => void;
   handleAddCategory: () => void;
   handleRemoveCategory: (cat: string) => void;
+  handleCategorySeoChange?: (catNameOrSlug: string, field: any, value: string) => void;
   handleAddVideo: () => void;
   handleDeleteVideo: (id: string) => void;
   handleVideosChange: (id: string, field: string, value: any) => void;
@@ -138,6 +140,7 @@ export const AdminTabContent = React.memo(({
   banners,
   videosList,
   categoriesList,
+  categorySeoMap,
   quickLinksList,
   websiteFaqsList,
   developersList,
@@ -178,6 +181,7 @@ export const AdminTabContent = React.memo(({
   handleDeleteNews,
   handleAddCategory,
   handleRemoveCategory,
+  handleCategorySeoChange,
   handleAddVideo,
   handleDeleteVideo,
   handleVideosChange,
@@ -235,12 +239,15 @@ export const AdminTabContent = React.memo(({
       case 'categories':
         return (
           <AdminCategoriesTab 
-            categoriesList={categoriesList} 
+            categoriesList={categoriesList}
+            categorySeoMap={categorySeoMap || settings?.category_seo || {}}
+            appsList={appsList}
             saving={saving}
             newCatInput={newCatInput}
             setNewCatInput={setNewCatInput}
             addCategory={handleAddCategory}
             removeCategory={handleRemoveCategory}
+            onCategorySeoChange={handleCategorySeoChange}
             handleSaveCategories={handleSaveCategories}
           />
         );

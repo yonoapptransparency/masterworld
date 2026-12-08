@@ -5,6 +5,7 @@ import { adminFetch, getValidAdminToken, loadSession } from '../services/adminAu
 import { GitConfig, generateStaticDataFileCode, generateCommunityReviewsFileCode, commitFileToGitHub, commitMultiFilesToGitHub, encryptUrlIfNeeded, compileCanonicalApp, compileCanonicalNews, generateSecureVaultFile, sanitizePublicSettings } from '../lib/githubSync';
 import { getAesSecret, safeDecrypt, safeEncrypt } from '../lib/cryptoUtils';
 import { generateAllSitemaps, generateRobotsTxt, generateWebManifestJson, buildEdgeRouteManifest } from '../lib/sitemapGenerator';
+import { sanitizeCategorySeoMap } from '../lib/categorySeo';
 import { ensureDefaultSettings } from '../lib/defaultLegalContent';
 import { AppConfig, GlobalSettings, NewsItem, VideoItem } from '../types';
 import { getResolvedCommunityFirebaseConfig, parseFirestoreFields } from '../lib/communityFirebase';
@@ -444,6 +445,13 @@ export function useGitHubSync(
       };
     }
 
+    // Category SEO (Meta Title, Meta Description, Heading, Explanation, Keywords) — Live Admin state is authoritative
+    if (stateSettings?.category_seo && typeof stateSettings.category_seo === 'object' && !Array.isArray(stateSettings.category_seo)) {
+      targetSettings.category_seo = sanitizeCategorySeoMap(stateSettings.category_seo);
+    } else if (liveBackup?.settings?.category_seo && typeof liveBackup.settings.category_seo === 'object' && !Array.isArray(liveBackup.settings.category_seo)) {
+      targetSettings.category_seo = sanitizeCategorySeoMap(liveBackup.settings.category_seo);
+    }
+
     // News: Admin stateNews is authoritative (matches backup by id first so slug edits or deletions never leave ghost entries)
     let targetNews: any[] = [];
     if (Array.isArray(stateNews) && stateNews.length > 0) {
@@ -612,7 +620,8 @@ export function useGitHubSync(
     const edgeRouteManifestPayload = buildEdgeRouteManifest({
       apps: publicApps,
       news: publicNews,
-      videos: targetVideos
+      videos: targetVideos,
+      settings: finalSettings
     });
 
     // Compact minified JSON encoding with zero duplicate mock* keys (50%+ smaller payload)

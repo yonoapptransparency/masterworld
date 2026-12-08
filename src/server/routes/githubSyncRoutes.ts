@@ -26,6 +26,7 @@ export const PUBLIC_CORE_CANDIDATE_FILES: readonly string[] = [
   'src/types.ts',
   'src/i18n.ts',
   'src/lib/canonicalCompiler.ts',
+  'src/lib/categorySeo.ts',
   'src/lib/slugResolver.ts',
   'src/lib/defaultLegalContent.ts',
   'src/lib/utilsPublic.ts',

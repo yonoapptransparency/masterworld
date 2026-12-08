@@ -646,8 +646,21 @@ async function verifyModulesAndLiveServer() {
     };
     const similarRotatedOk = extractSimilarHrefs(app1Html) !== extractSimilarHrefs(app2Html);
 
-    // 4. 100% Internal Link Reachability (all 74 apps on /, all 48 news on /news)
-    const reachableApps = allApps.filter((a: any) => homeDistHtml.includes(`/app/${String(a.slug).trim()}`)).length;
+    // 4. 100% Internal Link Reachability (Home top 100 + Category pages for apps > 100, all news on /news)
+    let categoryDistCombined = '';
+    const catDistDir = path.join(distDir, 'category');
+    if (fs.existsSync(catDistDir)) {
+      for (const entry of fs.readdirSync(catDistDir)) {
+        const catIndex = path.join(catDistDir, entry, 'index.html');
+        if (fs.existsSync(catIndex)) {
+          categoryDistCombined += fs.readFileSync(catIndex, 'utf8');
+        }
+      }
+    }
+    const reachableApps = allApps.filter((a: any) => {
+      const href = `/app/${String(a.slug).trim()}`;
+      return homeDistHtml.includes(href) || categoryDistCombined.includes(href);
+    }).length;
     const reachableNews = allNews.filter((n: any) => newsIndexDistHtml.includes(`/news/${String(n.slug).trim()}`)).length;
     const reachability100Ok = reachableApps === allApps.length && reachableNews === allNews.length;
 
@@ -1626,6 +1639,123 @@ async function verifyModulesAndLiveServer() {
       );
     }
   } catch (_) {}
+
+  // Category SEO & Homepage 100-App Cap Verification (CAT-SEO-HOME-CAP-100)
+  try {
+    const { HOME_MAX_APPS, buildCategoryTitle, buildCategoryDescription, getCategorySeo } = await import('../src/lib/categorySeo.js');
+    const { renderHome, renderCategory } = await import('../src/seo/renderers/homeRenderer.js');
+    const { sanitizePublicSettings } = await import('../src/lib/canonicalCompiler.js');
+
+    const syntheticApps = Array.from({ length: 120 }, (_, i) => ({
+      id: `app-${i + 1}`,
+      slug: `synthetic-app-${i + 1}`,
+      name: `Synthetic App ${i + 1}`,
+      category: i % 2 === 0 ? 'Rummy Apps' : 'Yono Apps',
+      serial_number: i + 1,
+      rating: 4.5,
+      icon_url: 'https://www.rummydex.com/logo.png',
+    }));
+    const syntheticSettings = sanitizePublicSettings({
+      site_title: 'RummyDex',
+      categories: ['Rummy Apps', 'Yono Apps'],
+      category_seo: {
+        'rummy-apps': {
+          meta_title: 'Custom Rummy Apps Meta Title',
+          meta_description: 'Custom Rummy Apps meta description for search ranking.',
+          heading: 'Top Verified Rummy Apps Directory',
+          seo_keywords: 'rummy apps, verified rummy',
+          explanation: 'First paragraph about rummy apps.\n\nSecond paragraph with details.',
+        },
+      },
+    });
+
+    const home120Html = renderHome(syntheticApps, syntheticSettings, [], [], 1);
+    const homeHasApp100 = home120Html.includes('/app/synthetic-app-100');
+    const homeExcludesApp101 = !home120Html.includes('/app/synthetic-app-101') && !home120Html.includes('/app/synthetic-app-120');
+    const homeHasCategoryOverflow = home120Html.includes('Explore More Apps by Category') && home120Html.includes('/category/rummy-apps') && home120Html.includes('/categories');
+
+    const rummyAppsOnly = syntheticApps.filter((a) => a.category === 'Rummy Apps');
+    const catHtml = renderCategory('Rummy Apps', 'rummy-apps', rummyAppsOnly, syntheticSettings);
+    const resolvedCatSeo = getCategorySeo(syntheticSettings, 'rummy-apps');
+    const catSeoOk =
+      HOME_MAX_APPS === 100 &&
+      buildCategoryTitle('Rummy Apps', resolvedCatSeo) === 'Custom Rummy Apps Meta Title' &&
+      buildCategoryDescription('Rummy Apps', resolvedCatSeo) === 'Custom Rummy Apps meta description for search ranking.' &&
+      catHtml.includes('Top Verified Rummy Apps Directory') &&
+      catHtml.includes('Custom Rummy Apps meta description for search ranking.') &&
+      catHtml.includes('First paragraph about rummy apps.') &&
+      catHtml.includes('Second paragraph with details.') &&
+      catHtml.includes('/app/synthetic-app-119');
+
+    record(
+      'CAT-SEO-HOME-CAP-100',
+      'Homepage 100-App Cap with Category Overflow + Per-Category Admin SEO & Explanation SSR',
+      homeHasApp100 && homeExcludesApp101 && homeHasCategoryOverflow && catSeoOk,
+      `HOME_MAX_APPS=${HOME_MAX_APPS}, HomeHas#100=${homeHasApp100}, HomeExcludes#101..120=${homeExcludesApp101}, CategoryOverflowLinks=${homeHasCategoryOverflow}, CategoryAdminSeo&AllApps=${catSeoOk}`
+    );
+  } catch (err: any) {
+    record('CAT-SEO-HOME-CAP-100', 'Homepage 100-App Cap & Category SEO', false, `Failed: ${err?.message || err}`);
+  }
+
+  // Homepage <-> AppDetail Transitions & Admin -> Public Category Sync Parity (HOME-DETAIL-SYNC-PARITY)
+  try {
+    const { PUBLIC_CORE_CANDIDATE_FILES } = await import('../src/server/routes/githubSyncRoutes.js');
+    const { extractCanonicalCategories, buildEdgeRouteManifest, generateStaticSitemapXml } = await import('../src/lib/sitemapGenerator.js');
+
+    const tabsSrc = fs.readFileSync(path.join(process.cwd(), 'src/components/playstore/PlayStoreTabs.tsx'), 'utf8');
+    const metaSrc = fs.readFileSync(path.join(process.cwd(), 'src/components/Meta.tsx'), 'utf8');
+    const homeSrc = fs.readFileSync(path.join(process.cwd(), 'src/pages/Home.tsx'), 'utf8');
+    const appDetailsSrc = fs.readFileSync(path.join(process.cwd(), 'src/pages/AppDetails.tsx'), 'utf8');
+    const appPublicSrc = fs.readFileSync(path.join(process.cwd(), 'src/AppPublic.tsx'), 'utf8');
+    const useGitHubSyncSrc = fs.readFileSync(path.join(process.cwd(), 'src/hooks/useGitHubSync.ts'), 'utf8');
+
+    const coreIncludesCategorySeo = PUBLIC_CORE_CANDIDATE_FILES.includes('src/lib/categorySeo.ts');
+    const tabsAlwaysNavigate = !tabsSrc.includes("if (currentPathLower !== '/')") && tabsSrc.includes('navigate(targetHref)');
+    const metaGuardsCrossRouteSchemas = metaSrc.includes('INITIAL_SSR_PATH') && metaSrc.includes('isInitialSsrRoute && existingServerSchemas.length > 0');
+    const homeNoPageMutation = !homeSrc.includes("url.searchParams.set('page'") && homeSrc.includes('home_feed_state_v2');
+    const appDetailsNoMidFlightAbort = appDetailsSrc.includes('latestMockAppsRef') && appDetailsSrc.includes('[slug, updateAppDetail, mergeCatalogApps]');
+    const catalogSettingsHydrated = appPublicSrc.includes('catalogSettingsHydratedRef') && appPublicSrc.includes('isCatalogRoute && !catalogSettingsHydratedRef.current');
+    const githubSyncPreservesCategorySeo = useGitHubSyncSrc.includes('sanitizeCategorySeoMap') && useGitHubSyncSrc.includes('settings: finalSettings');
+
+    const adminOnlyCatTestApps = [{ id: 'a1', slug: 'app-1', name: 'App 1', category: 'Rummy Apps', sync_to_public: true }];
+    const adminConfiguredCats = ['All Apps', 'Rummy Apps', 'New Viral Category'];
+    const mergedCats = extractCanonicalCategories(adminOnlyCatTestApps, adminConfiguredCats);
+    const mergedManifest = buildEdgeRouteManifest({
+      apps: adminOnlyCatTestApps,
+      news: [],
+      videos: [],
+      settings: { categories: adminConfiguredCats }
+    });
+    const mergedSitemap = generateStaticSitemapXml('https://www.rummydex.com', {
+      apps: adminOnlyCatTestApps,
+      settings: { categories: adminConfiguredCats }
+    });
+
+    const adminCategoriesPropagated =
+      mergedCats.some((c) => c.slug === 'new-viral-category') &&
+      !mergedCats.some((c) => c.slug === 'all-apps') &&
+      mergedManifest.categories.includes('new-viral-category') &&
+      mergedSitemap.includes('/category/new-viral-category');
+
+    const parityPassed =
+      coreIncludesCategorySeo &&
+      tabsAlwaysNavigate &&
+      metaGuardsCrossRouteSchemas &&
+      homeNoPageMutation &&
+      appDetailsNoMidFlightAbort &&
+      catalogSettingsHydrated &&
+      githubSyncPreservesCategorySeo &&
+      adminCategoriesPropagated;
+
+    record(
+      'HOME-DETAIL-SYNC-PARITY',
+      'Homepage <-> AppDetail Transitions, Zero Schema Leak & Admin -> Public Category Push Integrity',
+      parityPassed,
+      `CoreHasCategorySeo=${coreIncludesCategorySeo}, TabsAlwaysNavigate=${tabsAlwaysNavigate}, MetaRouteGuard=${metaGuardsCrossRouteSchemas}, HomeCleanCanonicalUrl=${homeNoPageMutation}, AppDetailNoAbort=${appDetailsNoMidFlightAbort}, CatalogSettingsHydrate=${catalogSettingsHydrated}, GitHubSyncCategorySeo=${githubSyncPreservesCategorySeo}, AdminCategoriesInManifest&Sitemap=${adminCategoriesPropagated}`
+    );
+  } catch (err: any) {
+    record('HOME-DETAIL-SYNC-PARITY', 'Homepage <-> AppDetail & Admin Sync Parity', false, `Failed: ${err?.message || err}`);
+  }
 
   console.log('\n══════════════════════════════════════════════════════════════');
   console.log('  RUMMYDEX ARCHITECTURE, SEO & GATEWAY VERIFICATION REPORT');

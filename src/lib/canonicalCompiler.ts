@@ -3,6 +3,7 @@ import { safeEncrypt, safeDecrypt } from './cryptoUtils';
 import { structureHtmlFragment } from './safeHtmlPublic';
 import { formatNewsDate, calculateReadingTime, getPlainTextSnippet } from './newsUtils';
 import { formatPageTitle, cleanSettingsMetaTitles } from './seoUtils';
+import { sanitizeCategorySeoMap } from './categorySeo';
 
 export function encryptUrlIfNeeded(url: string, existingCiphertext?: string): string {
   if (!url || typeof url !== 'string') return '';
@@ -260,6 +261,7 @@ const PUBLIC_SETTINGS_ALLOWLIST = new Set<string>([
   'social_linkedin',
   'social_youtube',
   'categories',
+  'category_seo',
   'trending_searches',
   'ticker_text',
   'support_email',
@@ -351,6 +353,10 @@ export function sanitizePublicSettings(settings: any): any {
       if (Number.isFinite(n) && n > 0) {
         clean[key] = Math.max(0.5, Math.min(30, Math.round(n * 10) / 10));
       }
+      continue;
+    }
+    if (key === 'category_seo') {
+      clean[key] = sanitizeCategorySeoMap(value);
       continue;
     }
     clean[key] = JSON.parse(JSON.stringify(value));

@@ -9,6 +9,7 @@ import {
   isExplicitWidescreenOgUrl,
   ensureAbsoluteUrl
 } from '../seo/utils';
+import { isExcludedCategoryName, normalizeCategorySlug } from './categorySeo';
 
 export interface SitemapGenOptions {
   host?: string;
@@ -361,18 +362,30 @@ export interface StaticSitemapDates {
   settings?: any;
 }
 
-const EXCLUDED_CATEGORY_TOKENS = new Set(['all apps', 'all', 'apps', 'general']);
-
-export function extractCanonicalCategories(apps: any[] = []): Array<{ name: string; slug: string }> {
+export function extractCanonicalCategories(
+  apps: any[] = [],
+  configuredCategories?: string[]
+): Array<{ name: string; slug: string }> {
   const seen = new Map<string, string>();
+  if (Array.isArray(configuredCategories)) {
+    for (const rawCat of configuredCategories) {
+      if (typeof rawCat !== 'string') continue;
+      const trimmed = rawCat.trim();
+      if (isExcludedCategoryName(trimmed)) continue;
+      const slug = normalizeCategorySlug(trimmed);
+      if (slug && !seen.has(slug)) {
+        seen.set(slug, trimmed);
+      }
+    }
+  }
   for (const app of apps || []) {
     if (!app || app.sync_to_public === false) continue;
     const rawCat = app.category || app.category_name;
     if (typeof rawCat !== 'string' || !rawCat.trim()) continue;
     for (const part of rawCat.split(',')) {
       const trimmed = part.trim();
-      if (!trimmed || EXCLUDED_CATEGORY_TOKENS.has(trimmed.toLowerCase())) continue;
-      const slug = trimmed.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+      if (isExcludedCategoryName(trimmed)) continue;
+      const slug = normalizeCategorySlug(trimmed);
       if (slug && !seen.has(slug)) {
         seen.set(slug, trimmed);
       }
@@ -397,8 +410,8 @@ export function generateStaticSitemapXml(
   const infoDate = isObj ? formatSitemapDate(datesOrFallback.settingsDate, STABLE_BASELINE_DATE) : fallback;
   const newsDate = isObj && datesOrFallback.latestNewsDate ? formatSitemapDate(datesOrFallback.latestNewsDate, infoDate) : infoDate;
   const videoDate = isObj && datesOrFallback.latestVideoDate ? formatSitemapDate(datesOrFallback.latestVideoDate, infoDate) : infoDate;
-  const categoryPages = isObj && Array.isArray(datesOrFallback.apps)
-    ? extractCanonicalCategories(datesOrFallback.apps).map((cat) => ({
+  const categoryPages = isObj && (Array.isArray(datesOrFallback.apps) || Array.isArray(datesOrFallback.settings?.categories))
+    ? extractCanonicalCategories(datesOrFallback.apps || [], datesOrFallback.settings?.categories).map((cat) => ({
         path: `/category/${cat.slug}`,
         priority: '0.7',
         changefreq: 'weekly',
@@ -563,14 +576,14 @@ export function generateAllSitemaps(
 
 // Ultra-lightweight public route manifest (~8KB) shared by prerender.ts, local sync, and GitHub sync
 // Powers Cloudflare Pages functions/_middleware.js canonical 301 resolution without bundling full staticData.json
-export function buildEdgeRouteManifest(data: { apps?: any[]; news?: any[]; videos?: any[] }) {
+export function buildEdgeRouteManifest(data: { apps?: any[]; news?: any[]; videos?: any[]; settings?: any }) {
   const publicApps = (Array.isArray(data.apps) ? data.apps : []).filter(
     (a: any) => a && a.sync_to_public !== false && (a.slug || a.id)
   );
   const publicNews = (Array.isArray(data.news) ? data.news : []).filter(
     (n: any) => n && n.sync_to_public !== false
   );
-  const canonicalCats = extractCanonicalCategories(publicApps)
+  const canonicalCats = extractCanonicalCategories(publicApps, data.settings?.categories)
     .map((c: any) => c.slug)
     .filter(Boolean);
 

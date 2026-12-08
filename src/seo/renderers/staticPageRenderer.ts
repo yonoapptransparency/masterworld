@@ -11,12 +11,15 @@ import {
 } from '../../lib/defaultLegalContent';
 import { escapeHtml, sanitizeHtml } from './common';
 import { renderCategoryTabs } from './homeRenderer';
+import { getCategorySeo } from '../../lib/categorySeo';
 
 export function renderCategoriesList(categoriesList: Array<{ name: string; slug: string; count: number }>, settings: any): string {
   const siteTitle = getField(settings, 'site_title') || 'RummyDex';
   
   let catsHtml = '';
   categoriesList.forEach(cat => {
+    const catSeo = getCategorySeo(settings, cat.slug) || getCategorySeo(settings, cat.name);
+    const catSnippet = catSeo?.meta_description ? catSeo.meta_description : '';
     catsHtml += `
       <a href="/category/${encodeURIComponent(cat.slug)}" class="flex items-center justify-between gap-3 p-3.5 xs:p-4 bg-white dark:bg-zinc-900 border border-black/5 dark:border-white/10 hover:border-blue-500/30 rounded-2xl text-left active:scale-[0.98] transition-all duration-200 cursor-pointer no-underline group shadow-xs">
         <div class="flex items-center gap-3 min-w-0">
@@ -26,6 +29,7 @@ export function renderCategoriesList(categoriesList: Array<{ name: string; slug:
           <div class="min-w-0">
             <div class="font-semibold text-sm xs:text-base text-zinc-900 dark:text-zinc-100 group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors truncate">${escapeHtml(cat.name)}</div>
             ${cat.count > 0 ? `<div class="text-xs text-zinc-500 dark:text-zinc-400 tabular-nums mt-0.5">${cat.count} Verified ${cat.count === 1 ? 'App' : 'Apps'}</div>` : ''}
+            ${catSnippet ? `<p class="text-[11px] text-zinc-500 dark:text-zinc-400 line-clamp-1 mt-0.5">${escapeHtml(catSnippet)}</p>` : ''}
           </div>
         </div>
         <svg width="16" height="16" class="w-4 h-4 text-zinc-400 group-hover:text-blue-500 group-hover:translate-x-0.5 transition-all shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>
@@ -35,15 +39,24 @@ export function renderCategoriesList(categoriesList: Array<{ name: string; slug:
 
   return `
     <div class="select-none min-h-screen">
-      <div class="pt-2 pb-3 px-1 text-left">
-        <nav aria-label="Breadcrumb" class="flex items-center gap-1.5 text-xs text-zinc-500 dark:text-zinc-400 mb-2">
-          <a href="/" class="hover:text-blue-600 transition-colors">Home</a>
-          <span>/</span>
-          <span class="font-semibold text-zinc-800 dark:text-zinc-200">Categories</span>
-        </nav>
-        <h1 class="text-xl sm:text-2xl md:text-3xl font-extrabold tracking-tight text-zinc-900 dark:text-white">Application Categories</h1>
-        <p class="text-xs sm:text-sm text-zinc-500 dark:text-zinc-400 mt-1">Browse apps by game genre and category on ${escapeHtml(siteTitle)}.</p>
-      </div>
+      <section aria-label="Collection Header" class="pt-1 pb-3 mb-2 border-b border-zinc-200/70 dark:border-white/[0.08] px-0.5 sm:px-1 text-left">
+        <div class="flex items-center justify-between gap-2 mb-2.5">
+          <a href="/" class="inline-flex items-center gap-1.5 min-h-[38px] pr-2 text-xs sm:text-sm font-semibold text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300 transition-colors group no-underline whitespace-nowrap shrink-0">
+            <span class="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-blue-50 dark:bg-blue-900/25 flex items-center justify-center">
+              <svg width="16" height="16" class="w-3.5 h-3.5 sm:w-4 sm:h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg>
+            </span>
+            <span>Back to Home</span>
+          </a>
+          <nav aria-label="Breadcrumb" class="flex items-center gap-1 text-[11px] sm:text-xs text-zinc-500 dark:text-zinc-400 min-w-0">
+            <span class="font-medium text-zinc-500 dark:text-zinc-400 truncate">Home / Categories</span>
+          </nav>
+        </div>
+        <h1 class="text-xl sm:text-2xl md:text-3xl font-extrabold tracking-tight text-zinc-900 dark:text-white leading-tight [text-wrap:balance]">Application Categories</h1>
+        <div class="flex flex-wrap items-center gap-x-2 gap-y-1 mt-1.5 text-xs text-zinc-500 dark:text-zinc-400 tabular-nums">
+          <span class="font-medium text-zinc-700 dark:text-zinc-300">${categoriesList.length} ${categoriesList.length === 1 ? 'category' : 'categories'}</span>
+        </div>
+        <p class="text-[13px] sm:text-sm text-zinc-600 dark:text-zinc-400 leading-relaxed mt-1.5 max-w-3xl">Browse apps by game genre and category on ${escapeHtml(siteTitle)}.</p>
+      </section>
       ${renderCategoryTabs(settings, 'Categories')}
       <div class="grid grid-cols-1 xs:grid-cols-2 md:grid-cols-3 gap-2.5 xs:gap-3.5 animate-fade-in px-0">
         ${catsHtml || '<p class="text-center text-zinc-400 py-10 col-span-full">No categories available.</p>'}

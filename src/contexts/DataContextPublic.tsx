@@ -403,9 +403,19 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const videosInFlightRef = React.useRef<Promise<void> | null>(null);
   const backupInFlightRef = React.useRef<Promise<void> | null>(null);
 
+  const hasFullCatalogSettingsInCache = Boolean(
+    initialCache?.settings &&
+    (
+      initialCache.settings.seo_title ||
+      initialCache.settings.meta_description ||
+      initialCache.settings.hero_title_text ||
+      initialCache.settings.category_seo !== undefined
+    )
+  );
+
   const lastFetchedRef = React.useRef<{ apps: number; settings: number; news: number; videos: number }>({
     apps: initialCache?.apps && Array.isArray(initialCache.apps) && initialCache.apps.length >= 50 ? Date.now() : 0,
-    settings: initialCache?.settings && Object.keys(initialCache.settings).length > 0 ? Date.now() : 0,
+    settings: hasFullCatalogSettingsInCache ? Date.now() : 0,
     news: initialCache?.news && Array.isArray(initialCache.news) && initialCache.news.length > 0 ? Date.now() : 0,
     videos: initialCache?.videos && Array.isArray(initialCache.videos) && initialCache.videos.length > 0 ? Date.now() : 0,
   });
@@ -610,7 +620,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (isCatalog) {
         if (appsLengthRef.current < 50 || now - ts.apps > ROUTE_REVALIDATE_TTL_MS) {
           void fetchBackupData(true);
-        } else if (p === '/' && now - ts.settings > ROUTE_REVALIDATE_TTL_MS) {
+        } else if (now - ts.settings > ROUTE_REVALIDATE_TTL_MS) {
           void fetchSettings();
         }
         return;

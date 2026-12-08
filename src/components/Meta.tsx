@@ -23,6 +23,11 @@ interface MetaProps {
   noindex?: boolean;
 }
 
+const INITIAL_SSR_PATH =
+  typeof window !== 'undefined'
+    ? (window.location.pathname.toLowerCase().replace(/\/+$/, '') || '/')
+    : '/';
+
 const Meta: React.FC<MetaProps> = ({
   title,
   description,
@@ -464,15 +469,18 @@ const Meta: React.FC<MetaProps> = ({
     }
 
     // Update schema scripts when new schemas are provided, or purge stale SPA route schemas
+    const normalizedCurrentPath = (currentPath || '/').toLowerCase().replace(/\/+$/, '') || '/';
+    const isInitialSsrRoute = normalizedCurrentPath === INITIAL_SSR_PATH;
+
     if (schemasToInject.length > 0) {
       const existingServerSchemas = document.head.querySelectorAll('script[type="application/ld+json"][data-rh="true"]');
       const hasDynamicSchemas = document.head.querySelectorAll('script[type="application/ld+json"][data-dynamic-schema="true"]').length > 0;
 
       // Non-destructive initial hydration check:
-      // If server pre-rendered schemas (data-rh="true") are present, no SPA transition has occurred yet,
-      // and the server schema already contains the exact canonical URL for this route, keep the server's rich JSON-LD intact.
+      // ONLY on the exact initial SSR route (never after navigating away, e.g. /app/:slug -> /),
+      // keep the server's pre-rendered JSON-LD intact if it matches this route's canonical URL.
       let keepServerSchemas = false;
-      if (existingServerSchemas.length > 0 && !hasDynamicSchemas) {
+      if (isInitialSsrRoute && existingServerSchemas.length > 0 && !hasDynamicSchemas) {
         const combinedServerJson = Array.from(existingServerSchemas).map(s => s.textContent || '').join(' ');
         if (combinedServerJson.includes(canonicalUrl)) {
           keepServerSchemas = true;
@@ -493,11 +501,11 @@ const Meta: React.FC<MetaProps> = ({
       }
     } else {
       // On SPA navigation to routes without explicit component-level schema props,
-      // preserve SSR schemas only if they match the current canonicalUrl; remove stale route-specific schemas.
+      // preserve SSR schemas only on the initial SSR route; purge stale route-specific schemas on transitions.
       const allSchemaScripts = document.head.querySelectorAll('script[type="application/ld+json"]');
       allSchemaScripts.forEach((s) => {
         const text = s.textContent || '';
-        const isServerSchemaForCurrentRoute = s.hasAttribute('data-rh') && text.includes(canonicalUrl);
+        const isServerSchemaForCurrentRoute = isInitialSsrRoute && s.hasAttribute('data-rh') && text.includes(canonicalUrl);
         if (!isServerSchemaForCurrentRoute) {
           s.remove();
         }

@@ -73,8 +73,10 @@ body {
   -webkit-tap-highlight-color: transparent;
 }
 
-a {
-  color: inherit; 
+@layer base {
+  a {
+    color: inherit;
+  }
 }
 
 .button-text {

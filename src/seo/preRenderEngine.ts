@@ -2,6 +2,7 @@ import { getField } from './utils';
 import { resolveAppSlug } from '../lib/slugResolver';
 import * as renderers from './renderers/index';
 import { getLocalFallbackReviewsForApp } from './reviewFallback';
+import { resolveCategoryLabel, getCategorySummaryList, matchesCategoryFilter } from '../lib/categorySeo';
 
 function wrapWithLayout(bodyContent: string, settings: any, activePath: string = '/'): string {
   const headerHtml = renderers.renderHeader(settings, activePath);
@@ -60,37 +61,16 @@ export async function getPagePreRender(urlPath: string, data: any): Promise<stri
     const displayNew = newAppsList.length > 0 ? newAppsList : [...apps].slice(0, 24);
     bodyHtml = renderers.renderNewApps(displayNew, settings);
   } else if (cleanPathLower === '/categories') {
-    const catMap = new Map<string, { name: string; slug: string; count: number }>();
-    apps.forEach((a: any) => {
-      const rawCat = getField(a, 'category', '');
-      if (rawCat) {
-        rawCat.split(',').forEach((c: string) => {
-          const trimmed = c.trim();
-          if (trimmed && trimmed.toLowerCase() !== 'all apps' && trimmed.toLowerCase() !== 'all' && trimmed.toLowerCase() !== 'apps' && trimmed.toLowerCase() !== 'general') {
-            const slug = trimmed.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
-            if (!catMap.has(slug)) {
-              catMap.set(slug, { name: trimmed, slug, count: 1 });
-            } else {
-              catMap.get(slug)!.count++;
-            }
-          }
-        });
-      }
-    });
-    const categoriesList = Array.from(catMap.values()).sort((a, b) => b.count - a.count);
+    const normalizedApps = apps.map((a: any) => ({ category: getField(a, 'category', '') }));
+    const categoriesList = getCategorySummaryList(normalizedApps, settings?.categories);
     bodyHtml = renderers.renderCategoriesList(categoriesList, settings);
   } else if (cleanPathLower.startsWith('/category/') || cleanPathLower.startsWith('/categories/')) {
     const rawCatSlug = cleanPathLower.replace(/^\/(category|categories)\/?/, '').replace(/^\/|\/$/g, '');
     const catName = rawCatSlug
-      ? rawCatSlug.split(/[-_]+/).map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ')
+      ? resolveCategoryLabel(rawCatSlug, settings?.categories, apps)
       : 'All Categories';
-    const categoryApps = apps.filter((a: any) => {
-      const cat = getField(a, 'category', '');
-      if (!cat) return false;
-      const cats = cat.split(',').map((c: string) => c.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, ''));
-      return cats.some((c: string) => c === rawCatSlug || c.includes(rawCatSlug) || rawCatSlug.includes(c));
-    });
-    bodyHtml = renderers.renderCategory(catName, rawCatSlug, categoryApps, settings);
+    const categoryApps = apps.filter((a: any) => matchesCategoryFilter(getField(a, 'category', ''), rawCatSlug));
+    bodyHtml = renderers.renderCategory(catName, rawCatSlug, categoryApps, settings, apps);
   } else if (cleanPathLower === '/news') {
     let pageNum = 1;
     try {

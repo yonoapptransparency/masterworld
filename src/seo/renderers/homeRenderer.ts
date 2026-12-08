@@ -1,6 +1,14 @@
 import { getField, optimizeImageUrl, cleanFaqQuestion } from '../utils';
 import { escapeHtml, sanitizeHtml } from './common';
 import { isAppComingSoon, normalizeBannerLink } from '../../lib/utilsPublic';
+import {
+  HOME_MAX_APPS,
+  normalizeCategorySlug,
+  getCategorySeo,
+  buildCategoryHeading,
+  formatCategoryExplanationHtml,
+  getCategorySummaryList,
+} from '../../lib/categorySeo';
 
 export function renderCategoryTabs(settings: any, activeTabLabel: string = 'All Apps'): string {
   const rawCategories = Array.isArray(settings?.categories) && settings.categories.length > 0
@@ -38,19 +46,19 @@ export function renderCategoryTabs(settings: any, activeTabLabel: string = 'All 
   const activeLower = activeTabLabel.toLowerCase().trim();
 
   return `
-    <div class="mb-2 sticky top-[42px] xxs:top-[46px] xs:top-[50px] sm:top-16 z-40 bg-[var(--bg-primary)] py-1 xxs:py-1.5 xs:py-2 px-0">
-      <div class="flex overflow-x-auto no-scrollbar gap-1 xxs:gap-1.5 xs:gap-2">
+    <div class="mb-2.5 sticky top-[42px] xxs:top-[46px] xs:top-[50px] sm:top-16 z-40 bg-[var(--bg-primary)]/95 backdrop-blur-xs border-b border-zinc-200/70 dark:border-white/[0.07] py-1.5 sm:py-2 px-0">
+      <div class="flex overflow-x-auto no-scrollbar gap-1.5 sm:gap-2">
         ${categories.map((c: string) => {
           const isActive = c.toLowerCase().trim() === activeLower;
           const link = getTabHref(c);
-          return `<a href="${link}" class="whitespace-nowrap shrink-0 px-2.5 xxs:px-3 xs:px-4 py-1 xxs:py-1.5 xs:py-2 text-[11px] xxs:text-xs xs:text-sm font-medium transition-all rounded-full border no-underline inline-flex items-center cursor-pointer ${isActive ? 'bg-blue-500 text-white border-blue-500 shadow-sm' : 'bg-white dark:bg-zinc-900 text-zinc-600 dark:text-zinc-400 border-black/5 dark:border-white/5 hover:bg-zinc-50 dark:hover:bg-zinc-800'}">${escapeHtml(c)}</a>`;
+          return `<a href="${link}"${isActive ? ' aria-current="page"' : ''} class="whitespace-nowrap shrink-0 min-h-[34px] sm:min-h-[38px] px-3 xs:px-3.5 sm:px-4 py-1.5 text-xs sm:text-[13px] font-semibold transition-colors rounded-full border no-underline inline-flex items-center justify-center cursor-pointer ${isActive ? 'bg-blue-600 text-white border-blue-600 shadow-xs' : 'bg-zinc-100/90 dark:bg-zinc-900 text-zinc-700 dark:text-zinc-300 border-zinc-200/80 dark:border-white/10 hover:bg-zinc-200/70 dark:hover:bg-zinc-800'}">${escapeHtml(c)}</a>`;
         }).join('')}
       </div>
     </div>
   `;
 }
 
-export function renderFilterBar(activeTabLabel: string = 'All Apps', totalCount?: number): string {
+export function renderFilterBar(activeTabLabel: string = 'All Apps', totalCount?: number, hideHeading: boolean = false): string {
   const activeLower = activeTabLabel.toLowerCase().trim();
   if (activeLower === 'categories') return '';
 
@@ -60,17 +68,23 @@ export function renderFilterBar(activeTabLabel: string = 'All Apps', totalCount?
     activeLower === 'home' ||
     activeLower === 'apps';
 
+  const showLeftBlock = !isHomeTab && (!hideHeading || typeof totalCount === 'number');
+
   return `
-    <div class="px-0 mb-3 xs:mb-4 mt-1 xs:mt-2 flex flex-wrap items-center gap-2 xs:gap-4 ${isHomeTab ? 'justify-end' : 'justify-between'}">
-      ${!isHomeTab ? `
-        <div class="flex items-baseline gap-2 min-w-0">
-          <h2 class="text-lg xs:text-xl font-bold text-zinc-900 dark:text-zinc-100 m-0 truncate">${escapeHtml(activeLower === 'top charts' ? 'Top Charts' : activeTabLabel)}</h2>
-          ${typeof totalCount === 'number' ? `<span class="text-xs font-medium text-zinc-500 dark:text-zinc-400 tabular-nums whitespace-nowrap">· ${totalCount} ${totalCount === 1 ? 'app' : 'apps'}</span>` : ''}
-        </div>
-      ` : ''}
-      <div class="flex items-center gap-2 xs:gap-3 flex-wrap">
+    <div class="px-0 mb-2.5 xs:mb-3.5 mt-0.5 flex flex-wrap items-center gap-2 xs:gap-3 ${showLeftBlock ? 'justify-between' : 'justify-end'}">
+      ${showLeftBlock ? (
+        hideHeading
+          ? `<span class="text-xs font-medium text-zinc-500 dark:text-zinc-400 tabular-nums whitespace-nowrap">${typeof totalCount === 'number' ? `Showing ${totalCount} ${totalCount === 1 ? 'app' : 'apps'}` : ''}</span>`
+          : `
+            <div class="flex items-baseline gap-2 min-w-0">
+              <h2 class="text-base xs:text-lg font-bold text-zinc-900 dark:text-zinc-100 m-0 truncate">${escapeHtml(activeLower === 'top charts' ? 'Top Charts' : activeTabLabel)}</h2>
+              ${typeof totalCount === 'number' ? `<span class="text-xs font-medium text-zinc-500 dark:text-zinc-400 tabular-nums whitespace-nowrap">· ${totalCount} ${totalCount === 1 ? 'app' : 'apps'}</span>` : ''}
+            </div>
+          `
+      ) : ''}
+      <div class="flex items-center gap-2 xs:gap-2.5 flex-wrap">
         <div class="relative">
-          <div class="flex items-center gap-1 xs:gap-1.5 bg-white dark:bg-zinc-900 border border-black/5 dark:border-white/10 rounded-xl px-2.5 xs:px-3 py-1.5 shadow-sm text-[11px] xs:text-xs font-medium text-zinc-700 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-800/80 transition-colors cursor-pointer select-none whitespace-nowrap">
+          <div class="flex items-center gap-1 xs:gap-1.5 bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-white/10 rounded-xl px-2.5 xs:px-3 py-1.5 min-h-[34px] text-[11px] xs:text-xs font-medium text-zinc-700 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-800/80 transition-colors cursor-pointer select-none whitespace-nowrap">
             <span class="flex items-center gap-1">
               <svg width="14" height="14" class="w-3 h-3 xs:w-3.5 xs:h-3.5 fill-amber-400 text-amber-400 shrink-0" viewBox="0 0 24 24"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
               <span>Rating: All</span>
@@ -79,7 +93,7 @@ export function renderFilterBar(activeTabLabel: string = 'All Apps', totalCount?
           </div>
         </div>
         <div class="relative">
-          <div class="flex items-center gap-1 xs:gap-1.5 bg-white dark:bg-zinc-900 border border-black/5 dark:border-white/10 rounded-xl px-2.5 xs:px-3 py-1.5 shadow-sm text-[11px] xs:text-xs font-medium text-zinc-700 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-800/80 transition-colors cursor-pointer select-none whitespace-nowrap">
+          <div class="flex items-center gap-1 xs:gap-1.5 bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-white/10 rounded-xl px-2.5 xs:px-3 py-1.5 min-h-[34px] text-[11px] xs:text-xs font-medium text-zinc-700 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-800/80 transition-colors cursor-pointer select-none whitespace-nowrap">
             <span class="flex items-center gap-1">
               <svg width="14" height="14" class="w-3 h-3 xs:w-3.5 xs:h-3.5 text-blue-500 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="21" x2="14" y1="4" y2="4"/><line x1="10" x2="3" y1="4" y2="4"/><line x1="21" x2="12" y1="12" y2="12"/><line x1="8" x2="3" y1="12" y2="12"/><line x1="21" x2="16" y1="20" y2="20"/><line x1="12" x2="3" y1="20" y2="20"/><line x1="14" x2="14" y1="2" y2="6"/><line x1="8" x2="8" y1="10" y2="14"/><line x1="16" x2="16" y1="18" y2="22"/></svg>
               <span>Recommended</span>
@@ -170,13 +184,16 @@ export function renderHome(apps: any[], settings: any, _news: any[], _videos: an
   const heroSubtitle = getField(settings, 'hero_title_subtitle') || '';
   const bannerItems = settings?.banners || [];
 
-  const sorted = [...apps].sort((a, b) => {
+  const allSorted = [...apps].sort((a, b) => {
     const rawA = parseInt(getField(a, 'serial_number', '999999'), 10);
     const rawB = parseInt(getField(b, 'serial_number', '999999'), 10);
     const sa = !isNaN(rawA) && rawA > 0 ? rawA : 999999;
     const sb = !isNaN(rawB) && rawB > 0 ? rawB : 999999;
     return sa - sb;
   });
+
+  const sorted = allSorted.slice(0, HOME_MAX_APPS);
+  const overflowCount = Math.max(0, allSorted.length - HOME_MAX_APPS);
 
   const pageSize = 24;
   const totalPages = Math.ceil(sorted.length / pageSize) || 1;
@@ -335,6 +352,29 @@ export function renderHome(apps: any[], settings: any, _news: any[], _videos: an
     </nav>
   ` : '';
 
+  const categorySummaries = overflowCount > 0 ? getCategorySummaryList(allSorted, settings?.categories) : [];
+  const categoryOverflowHtml = overflowCount > 0 ? `
+    <nav aria-label="Explore more apps by category" class="mt-6 px-2 max-w-5xl mx-auto">
+      <div class="rounded-2xl border border-zinc-200/80 dark:border-white/10 bg-zinc-50/80 dark:bg-zinc-900/60 p-4 sm:p-5">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <div>
+            <h2 class="text-sm sm:text-base font-bold text-zinc-900 dark:text-zinc-100">Explore More Apps by Category</h2>
+            <p class="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">Top ${HOME_MAX_APPS} apps are shown on Home. Browse all ${allSorted.length} apps across categories.</p>
+          </div>
+          <a href="/categories" class="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline no-underline shrink-0">View All Categories &rarr;</a>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          ${categorySummaries.map((cat) => `
+            <a href="/category/${encodeURIComponent(cat.slug)}" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white dark:bg-zinc-950 border border-zinc-200/80 dark:border-white/10 hover:border-blue-500/40 text-xs font-semibold text-zinc-800 dark:text-zinc-200 hover:text-blue-600 dark:hover:text-blue-400 no-underline transition-colors">
+              <span>${escapeHtml(cat.name)}</span>
+              ${cat.count > 0 ? `<span class="text-[11px] font-medium text-zinc-400 dark:text-zinc-500 tabular-nums">(${cat.count})</span>` : ''}
+            </a>
+          `).join('')}
+        </div>
+      </div>
+    </nav>
+  ` : '';
+
   const validFaqs = Array.isArray(settings?.website_faqs)
     ? settings.website_faqs.filter((f: any) => f && f.question && f.answer)
     : [];
@@ -362,6 +402,8 @@ export function renderHome(apps: any[], settings: any, _news: any[], _videos: an
       ` : ''}
 
       ${currentPage === totalPages && sorted.length > 0 ? renderCaughtUp(sorted.length) : ''}
+
+      ${categoryOverflowHtml}
 
       ${fullDirectoryHtml}
 
@@ -406,8 +448,9 @@ export function renderHome(apps: any[], settings: any, _news: any[], _videos: an
   `.replace(/>\s+</g, '><').trim();
 }
 
-export function renderCategory(categoryName: string, _categorySlug: string, categoryApps: any[], settings: any): string {
+export function renderCategory(categoryName: string, categorySlug: string, categoryApps: any[], settings: any, allApps?: any[]): string {
   const siteTitle = getField(settings, 'site_title') || 'RummyDex';
+  const catSeo = getCategorySeo(settings, categorySlug) || getCategorySeo(settings, categoryName);
 
   const sorted = [...categoryApps].sort((a, b) => {
     const rawA = parseInt(getField(a, 'serial_number', '999999'), 10);
@@ -422,21 +465,87 @@ export function renderCategory(categoryName: string, _categorySlug: string, cate
   const remainingApps = sorted.slice(pageSize);
   const appsHtml = visibleApps.map((app, i) => renderAppListRow(app, i)).join('');
 
+  const headingText = buildCategoryHeading(categoryName, catSeo);
+  const subtitleText = catSeo?.meta_description
+    ? catSeo.meta_description
+    : `Explore all ${sorted.length} verified ${categoryName} applications, ratings, download specifications, and reviews on ${siteTitle}.`;
+
+  const ratings = sorted
+    .map((a) => parseFloat(getField(a, 'rating', '')))
+    .filter((n) => Number.isFinite(n) && n > 0 && n <= 5);
+  const avgRatingStr = ratings.length > 0
+    ? (ratings.reduce((s, n) => s + n, 0) / ratings.length).toFixed(1)
+    : '';
+
+  const formattedExplanation = catSeo?.explanation
+    ? sanitizeHtml(formatCategoryExplanationHtml(catSeo.explanation))
+    : '';
+
+  const explanationHtml = formattedExplanation ? `
+    <section id="category-overview" aria-label="${escapeHtml(categoryName)} Overview" class="mt-8 mb-6 px-0.5 sm:px-1 max-w-5xl mx-auto text-left select-text scroll-mt-24">
+      <div class="rounded-2xl border border-zinc-200/80 dark:border-white/[0.08] bg-zinc-50/70 dark:bg-[#080c18]/80 p-4 sm:p-6">
+        <div class="flex items-center justify-between gap-3 pb-3 mb-3 border-b border-zinc-200/70 dark:border-white/[0.07]">
+          <h2 class="text-base sm:text-lg font-bold text-zinc-900 dark:text-white tracking-tight">About ${escapeHtml(categoryName)}</h2>
+        </div>
+        <div class="prose prose-zinc dark:prose-invert prose-sm max-w-none text-[13.5px] sm:text-sm text-zinc-600 dark:text-zinc-300 leading-7 break-words">
+          ${formattedExplanation}
+        </div>
+      </div>
+    </section>
+  ` : '';
+
+  const currentSlug = normalizeCategorySlug(categorySlug || categoryName);
+  const normalizedPool = Array.isArray(allApps) ? allApps.map((a: any) => ({ category: getField(a, 'category', '') })) : [];
+  const siblingCategories = getCategorySummaryList(normalizedPool, settings?.categories).filter(
+    (c) => c.slug !== currentSlug
+  );
+
+  const siblingCategoriesHtml = siblingCategories.length > 0 ? `
+    <nav aria-label="Browse Other Categories" class="mt-6 mb-4 px-0.5 sm:px-1 max-w-5xl mx-auto text-left">
+      <div class="pt-5 border-t border-zinc-200/70 dark:border-white/[0.08]">
+        <div class="flex items-center justify-between gap-2 mb-3">
+          <h2 class="text-sm sm:text-base font-bold text-zinc-900 dark:text-zinc-100">Explore Other Categories</h2>
+          <a href="/categories" class="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline no-underline whitespace-nowrap shrink-0">All Categories &rarr;</a>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          ${siblingCategories.map((cat) => `
+            <a href="/category/${encodeURIComponent(cat.slug)}" class="inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 rounded-xl bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-white/10 hover:border-blue-500/40 text-xs font-semibold text-zinc-800 dark:text-zinc-200 hover:text-blue-600 dark:hover:text-blue-400 no-underline transition-colors">
+              <span>${escapeHtml(cat.name)}</span>
+              ${cat.count > 0 ? `<span class="text-[11px] font-medium text-zinc-400 dark:text-zinc-500 tabular-nums">(${cat.count})</span>` : ''}
+            </a>
+          `).join('')}
+        </div>
+      </div>
+    </nav>
+  ` : '';
+
   return `
     <div class="select-none min-h-screen">
-      <div class="pt-2 pb-3 px-1 text-left">
-        <nav aria-label="Breadcrumb" class="flex items-center gap-1.5 text-xs text-zinc-500 dark:text-zinc-400 mb-2">
-          <a href="/" class="hover:text-blue-600 transition-colors">Home</a>
-          <span>/</span>
-          <a href="/categories" class="hover:text-blue-600 transition-colors">Categories</a>
-          <span>/</span>
-          <span class="font-semibold text-zinc-800 dark:text-zinc-200">${escapeHtml(categoryName)}</span>
-        </nav>
-        <h1 class="text-xl sm:text-2xl md:text-3xl font-extrabold tracking-tight text-zinc-900 dark:text-white">${escapeHtml(categoryName)}${/\bapps?$/i.test(categoryName) ? ' &amp; Reviews' : ' Apps &amp; Reviews'}</h1>
-        <p class="text-xs sm:text-sm text-zinc-500 dark:text-zinc-400 mt-1">Explore all ${sorted.length} verified ${escapeHtml(categoryName)} applications, ratings, download specifications, and reviews on ${escapeHtml(siteTitle)}.</p>
-      </div>
+      <section aria-label="Collection Header" class="pt-1 pb-3 mb-2 border-b border-zinc-200/70 dark:border-white/[0.08] px-0.5 sm:px-1 text-left">
+        <div class="flex items-center justify-between gap-2 mb-2.5">
+          <a href="/" class="inline-flex items-center gap-1.5 min-h-[38px] pr-2 text-xs sm:text-sm font-semibold text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300 transition-colors group no-underline whitespace-nowrap shrink-0">
+            <span class="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-blue-50 dark:bg-blue-900/25 flex items-center justify-center">
+              <svg width="16" height="16" class="w-3.5 h-3.5 sm:w-4 sm:h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg>
+            </span>
+            <span>Back to Home</span>
+          </a>
+          <nav aria-label="Breadcrumb" class="flex items-center gap-1 text-[11px] sm:text-xs text-zinc-500 dark:text-zinc-400 min-w-0">
+            <a href="/categories" class="inline-flex items-center gap-0.5 min-h-[34px] px-1.5 text-zinc-600 dark:text-zinc-300 hover:text-blue-600 dark:hover:text-blue-400 font-medium transition-colors no-underline whitespace-nowrap shrink-0">
+              <span>All Categories</span>
+              <svg width="14" height="14" class="w-3.5 h-3.5 text-zinc-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>
+            </a>
+          </nav>
+        </div>
+        <h1 class="text-xl sm:text-2xl md:text-3xl font-extrabold tracking-tight text-zinc-900 dark:text-white leading-tight [text-wrap:balance]">${escapeHtml(headingText)}</h1>
+        <div class="flex flex-wrap items-center gap-x-2 gap-y-1 mt-1.5 text-xs text-zinc-500 dark:text-zinc-400 tabular-nums">
+          <span class="font-medium text-zinc-700 dark:text-zinc-300">${sorted.length} verified ${sorted.length === 1 ? 'app' : 'apps'}</span>
+          ${avgRatingStr ? `<span aria-hidden="true">·</span><span>${avgRatingStr}★ avg rating</span>` : ''}
+          ${formattedExplanation ? `<span aria-hidden="true">·</span><a href="#category-overview" class="inline-flex items-center gap-1 font-semibold text-blue-600 dark:text-blue-400 hover:underline no-underline"><span>Category guide</span></a>` : ''}
+        </div>
+        <p class="text-[13px] sm:text-sm text-zinc-600 dark:text-zinc-400 leading-relaxed mt-1.5 max-w-3xl">${escapeHtml(subtitleText)}</p>
+      </section>
       ${renderCategoryTabs(settings, categoryName)}
-      ${renderFilterBar(categoryName, sorted.length)}
+      ${renderFilterBar(categoryName, sorted.length, true)}
       <div class="animate-fade-in space-y-2 px-0 sm:px-1">${appsHtml || '<div class="text-center py-20 text-slate-400"><p class="text-lg">No apps found in ' + escapeHtml(categoryName) + '</p></div>'}</div>
       ${remainingApps.length === 0 && sorted.length > 0 ? renderCaughtUp(sorted.length) : ''}
       ${remainingApps.length > 0 ? `
@@ -451,6 +560,8 @@ export function renderCategory(categoryName: string, _categorySlug: string, cate
           </div>
         </nav>
       ` : ''}
+      ${explanationHtml}
+      ${siblingCategoriesHtml}
     </div>
   `.replace(/>\s+</g, '><').trim();
 }
@@ -465,17 +576,26 @@ export function renderNewApps(newApps: any[], settings: any): string {
 
   return `
     <div class="select-none min-h-screen">
-      <div class="pt-2 pb-3 px-1 text-left">
-        <nav aria-label="Breadcrumb" class="flex items-center gap-1.5 text-xs text-zinc-500 dark:text-zinc-400 mb-2">
-          <a href="/" class="hover:text-blue-600 transition-colors">Home</a>
-          <span>/</span>
-          <span class="font-semibold text-zinc-800 dark:text-zinc-200">New Apps</span>
-        </nav>
-        <h1 class="text-xl sm:text-2xl md:text-3xl font-extrabold tracking-tight text-zinc-900 dark:text-white">Newly Added &amp; Updated Applications</h1>
-        <p class="text-xs sm:text-sm text-zinc-500 dark:text-zinc-400 mt-1">Explore all ${sorted.length} verified New Apps applications, ratings, download specifications, and reviews on ${escapeHtml(siteTitle)}.</p>
-      </div>
+      <section aria-label="Collection Header" class="pt-1 pb-3 mb-2 border-b border-zinc-200/70 dark:border-white/[0.08] px-0.5 sm:px-1 text-left">
+        <div class="flex items-center justify-between gap-2 mb-2.5">
+          <a href="/" class="inline-flex items-center gap-1.5 min-h-[38px] pr-2 text-xs sm:text-sm font-semibold text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300 transition-colors group no-underline whitespace-nowrap shrink-0">
+            <span class="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-blue-50 dark:bg-blue-900/25 flex items-center justify-center">
+              <svg width="16" height="16" class="w-3.5 h-3.5 sm:w-4 sm:h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg>
+            </span>
+            <span>Back to Home</span>
+          </a>
+          <nav aria-label="Breadcrumb" class="flex items-center gap-1 text-[11px] sm:text-xs text-zinc-500 dark:text-zinc-400 min-w-0">
+            <span class="font-medium text-zinc-500 dark:text-zinc-400 truncate">Home / New Apps</span>
+          </nav>
+        </div>
+        <h1 class="text-xl sm:text-2xl md:text-3xl font-extrabold tracking-tight text-zinc-900 dark:text-white leading-tight [text-wrap:balance]">Newly Added &amp; Updated Applications</h1>
+        <div class="flex flex-wrap items-center gap-x-2 gap-y-1 mt-1.5 text-xs text-zinc-500 dark:text-zinc-400 tabular-nums">
+          <span class="font-medium text-zinc-700 dark:text-zinc-300">${sorted.length} latest ${sorted.length === 1 ? 'release' : 'releases'}</span>
+        </div>
+        <p class="text-[13px] sm:text-sm text-zinc-600 dark:text-zinc-400 leading-relaxed mt-1.5 max-w-3xl">Discover the latest verified card, arcade, and gaming applications added to ${escapeHtml(siteTitle)}.</p>
+      </section>
       ${renderCategoryTabs(settings, 'All Apps')}
-      ${renderFilterBar('New Apps', sorted.length)}
+      ${renderFilterBar('New Apps', sorted.length, true)}
       <div class="animate-fade-in space-y-2 px-0 sm:px-1">${appsHtml || '<div class="text-center py-20 text-slate-400"><p class="text-lg">No apps found in New Apps</p></div>'}</div>
       ${remainingApps.length === 0 && sorted.length > 0 ? renderCaughtUp(sorted.length) : ''}
       ${remainingApps.length > 0 ? `

@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { mockNews, mockVideos, mockSettings } from '../lib/staticData';
 import { formatPageTitle } from '../lib/seoUtils';
+import { CategorySeoConfig, normalizeCategorySlug, sanitizeCategorySeoMap } from '../lib/categorySeo';
 
 function normalizeAdminNewsItem(n: any) {
   if (!n || typeof n !== 'object') return n;
@@ -70,6 +71,9 @@ export const useAdminSettings = (settings: any, news: any[], videos: any[]) => {
   );
   const [videosList, setVideosList] = useState<any[]>(() => (Array.isArray(videos) && videos.length > 0 ? videos : (mockVideos || [])));
   const [categoriesList, setCategoriesList] = useState<string[]>(() => (settings?.categories || mockSettings?.categories || []));
+  const [categorySeoMap, setCategorySeoMap] = useState<Record<string, CategorySeoConfig>>(() =>
+    sanitizeCategorySeoMap(settings?.category_seo || (mockSettings as any)?.category_seo || {})
+  );
   const [quickLinksList, setQuickLinksList] = useState<any[]>(() => (settings?.quick_links || mockSettings?.quick_links || []));
   const [websiteFaqsList, setWebsiteFaqsList] = useState<any[]>(() => (settings?.website_faqs || mockSettings?.website_faqs || []));
   const [developersList, setDevelopersList] = useState<any[]>(() => (settings?.developers || mockSettings?.developers || []));
@@ -112,6 +116,9 @@ export const useAdminSettings = (settings: any, news: any[], videos: any[]) => {
       }
       if (Array.isArray(settings.categories)) {
         setCategoriesList(settings.categories.filter((c: string) => !deletedCategoryNamesRef.current.has(c)));
+      }
+      if (settings.category_seo && typeof settings.category_seo === 'object' && !Array.isArray(settings.category_seo)) {
+        setCategorySeoMap(sanitizeCategorySeoMap(settings.category_seo));
       }
       if (Array.isArray(settings.quick_links)) {
         setQuickLinksList(settings.quick_links);
@@ -285,6 +292,16 @@ export const useAdminSettings = (settings: any, news: any[], videos: any[]) => {
     setCategoriesList(prev => prev.filter(c => c !== cat));
   };
 
+  const handleCategorySeoChange = (catNameOrSlug: string, field: keyof CategorySeoConfig, value: string) => {
+    const slug = normalizeCategorySlug(catNameOrSlug);
+    if (!slug) return;
+    setCategorySeoMap(prev => {
+      const current = prev[slug] || {};
+      const nextEntry: CategorySeoConfig = { ...current, [field]: value };
+      return { ...prev, [slug]: nextEntry };
+    });
+  };
+
   // Videos
   const handleAddVideo = () => {
     const newId = Math.random().toString(36).substr(2, 9);
@@ -407,13 +424,14 @@ export const useAdminSettings = (settings: any, news: any[], videos: any[]) => {
     bannerScrollSeconds, setBannerScrollSeconds,
     videosList, setVideosList,
     categoriesList, setCategoriesList,
+    categorySeoMap, setCategorySeoMap,
     quickLinksList, setQuickLinksList,
     websiteFaqsList, setWebsiteFaqsList,
     developersList, setDevelopersList,
     newCatInput, setNewCatInput,
     handleAddBanner, handleBannerChange, handleDeleteBanner, handleClearAllBanners,
     handleAddNews, handleNewsChange, handleDeleteNews,
-    handleAddCategory, handleRemoveCategory,
+    handleAddCategory, handleRemoveCategory, handleCategorySeoChange,
     handleAddVideo, handleDeleteVideo, handleVideosChange,
     handleAddWebsiteFaq, handleRemoveWebsiteFaq, handleWebsiteFaqChange,
     handleAddQuickLink, handleRemoveQuickLink, handleQuickLinkChange,

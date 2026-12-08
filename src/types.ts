@@ -1,3 +1,6 @@
+import type { CategorySeoConfig } from './lib/categorySeo';
+export type { CategorySeoConfig };
+
 export interface Banner {
   id: string;
   title: string;
@@ -34,6 +37,7 @@ export interface GlobalSettings {
   report_removal_content?: string;
   important_notice?: string;
   categories: string[];
+  category_seo?: Record<string, CategorySeoConfig>;
   banners: Banner[];
   banner_scroll_seconds?: number;
   last_updated?: string;
