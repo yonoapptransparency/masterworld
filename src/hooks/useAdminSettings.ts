@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { mockNews, mockVideos, mockSettings } from '../lib/staticData';
 import { formatPageTitle } from '../lib/seoUtils';
 import { CategorySeoConfig, normalizeCategorySlug, sanitizeCategorySeoMap } from '../lib/categorySeo';
@@ -83,6 +83,9 @@ export const useAdminSettings = (settings: any, news: any[], videos: any[]) => {
   const deletedBannerIdsRef = useRef(new Set<string>());
   const deletedVideoIdsRef = useRef(new Set<string>());
   const deletedCategoryNamesRef = useRef(new Set<string>());
+  const lastSyncedCategorySeoJsonRef = useRef<string>(
+    JSON.stringify(sanitizeCategorySeoMap(settings?.category_seo || (mockSettings as any)?.category_seo || {}))
+  );
 
   // Synchronize news directly when fresh server data arrives while preserving unsaved local drafts
   useEffect(() => {
@@ -118,7 +121,12 @@ export const useAdminSettings = (settings: any, news: any[], videos: any[]) => {
         setCategoriesList(settings.categories.filter((c: string) => !deletedCategoryNamesRef.current.has(c)));
       }
       if (settings.category_seo && typeof settings.category_seo === 'object' && !Array.isArray(settings.category_seo)) {
-        setCategorySeoMap(sanitizeCategorySeoMap(settings.category_seo));
+        const sanitizedIncoming = sanitizeCategorySeoMap(settings.category_seo);
+        const incomingJson = JSON.stringify(sanitizedIncoming);
+        if (incomingJson !== lastSyncedCategorySeoJsonRef.current) {
+          lastSyncedCategorySeoJsonRef.current = incomingJson;
+          setCategorySeoMap(sanitizedIncoming);
+        }
       }
       if (Array.isArray(settings.quick_links)) {
         setQuickLinksList(settings.quick_links);
@@ -292,7 +300,7 @@ export const useAdminSettings = (settings: any, news: any[], videos: any[]) => {
     setCategoriesList(prev => prev.filter(c => c !== cat));
   };
 
-  const handleCategorySeoChange = (catNameOrSlug: string, field: keyof CategorySeoConfig, value: string) => {
+  const handleCategorySeoChange = useCallback((catNameOrSlug: string, field: keyof CategorySeoConfig, value: string) => {
     const slug = normalizeCategorySlug(catNameOrSlug);
     if (!slug) return;
     setCategorySeoMap(prev => {
@@ -300,7 +308,7 @@ export const useAdminSettings = (settings: any, news: any[], videos: any[]) => {
       const nextEntry: CategorySeoConfig = { ...current, [field]: value };
       return { ...prev, [slug]: nextEntry };
     });
-  };
+  }, []);
 
   // Videos
   const handleAddVideo = () => {

@@ -6,6 +6,7 @@ import {
   normalizeCategorySlug,
   buildCategoryTitle,
   buildCategoryDescription,
+  buildCategoryHeading,
 } from '../../lib/categorySeo';
 
 interface AdminCategoriesTabProps {
@@ -19,12 +20,26 @@ interface AdminCategoriesTabProps {
   addCategory?: () => void;
   handleRemoveCategory?: (cat: string) => void;
   removeCategory?: (cat: string) => void;
-  onCategorySeoChange?: (catNameOrSlug: string, field: keyof CategorySeoConfig, value: string) => void;
+  onCategorySeoChange: (catNameOrSlug: string, field: keyof CategorySeoConfig, value: string) => void;
   handleSaveCategories: (e: React.FormEvent) => void;
   saving: boolean;
 }
 
 const EXCLUDED_SEO_TABS = new Set(['all', 'all apps', 'home', 'apps', 'top charts', 'categories']);
+
+function lookupCategorySeoEntry(
+  map: Record<string, CategorySeoConfig> | undefined,
+  slug: string
+): CategorySeoConfig {
+  if (!map || !slug) return {};
+  if (map[slug] && typeof map[slug] === 'object') return map[slug];
+  for (const [k, v] of Object.entries(map)) {
+    if (normalizeCategorySlug(k) === slug && v && typeof v === 'object') {
+      return v;
+    }
+  }
+  return {};
+}
 
 export const AdminCategoriesTab = React.memo(({
   categoriesList,
@@ -103,12 +118,11 @@ export const AdminCategoriesTab = React.memo(({
   );
 
   const selectedSeo: CategorySeoConfig = selectedCategory
-    ? (categorySeoMap[selectedCategory.slug] || {})
+    ? lookupCategorySeoEntry(categorySeoMap, selectedCategory.slug)
     : {};
 
   const hasCustomSeo = (slug: string) => {
-    const entry = categorySeoMap[slug];
-    if (!entry) return false;
+    const entry = lookupCategorySeoEntry(categorySeoMap, slug);
     return Boolean(
       entry.meta_title?.trim() ||
       entry.meta_description?.trim() ||
@@ -118,18 +132,30 @@ export const AdminCategoriesTab = React.memo(({
     );
   };
 
+  const handleAddAndSelect = () => {
+    const trimmed = newCatInput.trim();
+    const nextSlug = normalizeCategorySlug(trimmed);
+    onAdd();
+    if (nextSlug && !EXCLUDED_SEO_TABS.has(trimmed.toLowerCase())) {
+      setSelectedSlug(nextSlug);
+    }
+  };
+
   const previewTitle = selectedCategory
     ? buildCategoryTitle(selectedCategory.name, selectedSeo)
     : '';
   const previewDesc = selectedCategory
     ? buildCategoryDescription(selectedCategory.name, selectedSeo)
     : '';
+  const defaultHeadingPlaceholder = selectedCategory
+    ? buildCategoryHeading(selectedCategory.name, null)
+    : '';
 
   const totalCatalogApps = appsList.length;
   const overflowAppsCount = Math.max(0, totalCatalogApps - HOME_MAX_APPS);
 
   return (
-    <div className="animate-fade-in space-y-4">
+    <div className="animate-fade-in space-y-4 pb-24 sm:pb-8">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 bg-white dark:bg-slate-900 p-4 sm:p-5 rounded-2xl border border-black/10 dark:border-white/10 shadow-sm">
         <div>
           <h2 className="text-lg sm:text-xl font-bold dark:text-white flex items-center gap-2">
@@ -149,9 +175,9 @@ export const AdminCategoriesTab = React.memo(({
         {/* Global Category List & Add Input */}
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 shadow-sm space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <label className="text-sm font-semibold text-slate-800 dark:text-slate-200">
+            <span className="text-sm font-semibold text-slate-800 dark:text-slate-200">
               Select a Category to Edit SEO ({categoryItems.length})
-            </label>
+            </span>
             <span className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
               <span className="w-2 h-2 rounded-full bg-emerald-500 inline-block" /> SEO Configured
             </span>
@@ -164,7 +190,7 @@ export const AdminCategoriesTab = React.memo(({
               return (
                 <div
                   key={cat.slug}
-                  className={`inline-flex items-center gap-1.5 rounded-xl text-xs sm:text-sm font-medium border transition-all ${
+                  className={`inline-flex items-center gap-1 rounded-xl text-xs sm:text-sm font-medium border transition-all ${
                     isSelected
                       ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
                       : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:border-blue-400'
@@ -173,7 +199,7 @@ export const AdminCategoriesTab = React.memo(({
                   <button
                     type="button"
                     onClick={() => setSelectedSlug(cat.slug)}
-                    className="flex items-center gap-1.5 pl-3 pr-2 py-1.5 cursor-pointer focus:outline-none"
+                    className="flex items-center gap-1.5 pl-3 pr-2 py-2 min-h-[38px] cursor-pointer focus:outline-none"
                   >
                     {configuredSeo && (
                       <span
@@ -195,7 +221,8 @@ export const AdminCategoriesTab = React.memo(({
                       type="button"
                       onClick={() => onRemove(cat.name)}
                       title={`Remove ${cat.name}`}
-                      className={`pr-2.5 pl-1 py-1.5 transition-colors focus:outline-none cursor-pointer ${
+                      aria-label={`Remove ${cat.name}`}
+                      className={`pr-2.5 pl-1 py-2 min-h-[38px] transition-colors focus:outline-none cursor-pointer ${
                         isSelected ? 'text-blue-200 hover:text-white' : 'text-slate-400 hover:text-rose-500'
                       }`}
                     >
@@ -211,27 +238,30 @@ export const AdminCategoriesTab = React.memo(({
           </div>
 
           <div className="pt-3 border-t border-slate-100 dark:border-slate-800">
-            <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1.5">
+            <label htmlFor="admin-new-category-input" className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1.5">
               Add New Category
             </label>
             <div className="flex gap-2">
               <input
+                id="admin-new-category-input"
                 type="text"
                 value={newCatInput}
                 onChange={(e) => setNewCatInput(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') {
                     e.preventDefault();
-                    onAdd();
+                    handleAddAndSelect();
                   }
                 }}
-                className="flex-1 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-sm dark:text-white focus:ring-2 focus:ring-blue-500 transition-all"
+                autoComplete="off"
+                enterKeyHint="done"
+                className="flex-1 min-h-[44px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3.5 py-2 text-base sm:text-sm text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-all"
                 placeholder="e.g., Rummy Apps, Yono Apps, Teen Patti"
               />
               <button
                 type="button"
-                onClick={onAdd}
-                className="px-4 py-2 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-semibold text-sm rounded-xl transition-colors border border-slate-200 dark:border-slate-700 inline-flex items-center gap-1.5 cursor-pointer"
+                onClick={handleAddAndSelect}
+                className="px-4 py-2 min-h-[44px] bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-semibold text-sm rounded-xl transition-colors border border-slate-200 dark:border-slate-700 inline-flex items-center gap-1.5 cursor-pointer shrink-0"
               >
                 <Plus className="w-4 h-4" /> Add
               </button>
@@ -243,93 +273,121 @@ export const AdminCategoriesTab = React.memo(({
         {selectedCategory && (
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 shadow-sm space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100 dark:border-slate-800">
-              <div>
+              <div className="min-w-0">
                 <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                  <Globe className="w-4 h-4 text-blue-500" />
-                  SEO Settings: {selectedCategory.name}
+                  <Globe className="w-4 h-4 text-blue-500 shrink-0" />
+                  <span className="truncate">SEO Settings: {selectedCategory.name}</span>
                 </h3>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 font-mono">
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 font-mono truncate">
                   /category/{selectedCategory.slug} · {selectedCategory.count} {selectedCategory.count === 1 ? 'app' : 'apps'}
                 </p>
               </div>
-              <a
-                href={`/category/${encodeURIComponent(selectedCategory.slug)}`}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline"
-              >
-                Preview Page <ExternalLink className="w-3.5 h-3.5" />
-              </a>
+              <div className="flex items-center gap-2 shrink-0">
+                <a
+                  href={`/category/${encodeURIComponent(selectedCategory.slug)}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/40 transition-colors"
+                >
+                  Preview <ExternalLink className="w-3.5 h-3.5" />
+                </a>
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[34px] bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold rounded-lg shadow-xs disabled:opacity-50 transition-colors cursor-pointer"
+                >
+                  <Save className="w-3.5 h-3.5" /> {saving ? 'Saving...' : 'Save'}
+                </button>
+              </div>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                <div className="flex items-center justify-between mb-1.5">
+                  <label htmlFor="cat-seo-meta-title" className="text-xs font-semibold text-slate-700 dark:text-slate-300">
                     Meta Title
                   </label>
-                  <span className={`text-[11px] tabular-nums ${(selectedSeo.meta_title?.length || 0) > 60 ? 'text-amber-500' : 'text-slate-400'}`}>
+                  <span className={`text-[11px] tabular-nums ${(selectedSeo.meta_title?.length || 0) > 60 ? 'text-amber-500 font-semibold' : 'text-slate-400'}`}>
                     {selectedSeo.meta_title?.length || 0} / 60
                   </span>
                 </div>
                 <input
+                  id="cat-seo-meta-title"
+                  name="category_meta_title"
                   type="text"
-                  value={selectedSeo.meta_title || ''}
-                  onChange={(e) => onCategorySeoChange?.(selectedCategory.slug, 'meta_title', e.target.value)}
+                  value={selectedSeo.meta_title ?? ''}
+                  onChange={(e) => onCategorySeoChange(selectedCategory.slug, 'meta_title', e.target.value)}
+                  autoComplete="off"
+                  spellCheck
+                  enterKeyHint="next"
                   placeholder={`Default: ${selectedCategory.name} - Download & Reviews`}
-                  className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2.5 text-sm dark:text-white focus:ring-2 focus:ring-blue-500 transition-all"
+                  className="w-full min-h-[44px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3.5 py-2.5 text-base sm:text-sm text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-all"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                <label htmlFor="cat-seo-heading" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
                   Page Heading (H1) <span className="font-normal text-slate-400">(Optional)</span>
                 </label>
                 <input
+                  id="cat-seo-heading"
+                  name="category_heading"
                   type="text"
-                  value={selectedSeo.heading || ''}
-                  onChange={(e) => onCategorySeoChange?.(selectedCategory.slug, 'heading', e.target.value)}
-                  placeholder={`Default: ${selectedCategory.name} Apps & Reviews`}
-                  className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2.5 text-sm dark:text-white focus:ring-2 focus:ring-blue-500 transition-all"
+                  value={selectedSeo.heading ?? ''}
+                  onChange={(e) => onCategorySeoChange(selectedCategory.slug, 'heading', e.target.value)}
+                  autoComplete="off"
+                  spellCheck
+                  enterKeyHint="next"
+                  placeholder={`Default: ${defaultHeadingPlaceholder}`}
+                  className="w-full min-h-[44px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3.5 py-2.5 text-base sm:text-sm text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-all"
                 />
               </div>
             </div>
 
             <div>
-              <div className="flex items-center justify-between mb-1">
-                <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+              <div className="flex items-center justify-between mb-1.5">
+                <label htmlFor="cat-seo-meta-description" className="text-xs font-semibold text-slate-700 dark:text-slate-300">
                   Meta Description
                 </label>
-                <span className={`text-[11px] tabular-nums ${(selectedSeo.meta_description?.length || 0) > 160 ? 'text-amber-500' : 'text-slate-400'}`}>
+                <span className={`text-[11px] tabular-nums ${(selectedSeo.meta_description?.length || 0) > 160 ? 'text-amber-500 font-semibold' : 'text-slate-400'}`}>
                   {selectedSeo.meta_description?.length || 0} / 160
                 </span>
               </div>
               <textarea
-                rows={2}
-                value={selectedSeo.meta_description || ''}
-                onChange={(e) => onCategorySeoChange?.(selectedCategory.slug, 'meta_description', e.target.value)}
+                id="cat-seo-meta-description"
+                name="category_meta_description"
+                rows={3}
+                value={selectedSeo.meta_description ?? ''}
+                onChange={(e) => onCategorySeoChange(selectedCategory.slug, 'meta_description', e.target.value)}
+                autoComplete="off"
+                spellCheck
                 placeholder="Write a concise summary for Google search results and the category header..."
-                className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-sm dark:text-white focus:ring-2 focus:ring-blue-500 transition-all resize-y"
+                className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3.5 py-2.5 text-base sm:text-sm text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-all resize-y leading-relaxed"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+              <label htmlFor="cat-seo-keywords" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
                 SEO Keywords <span className="font-normal text-slate-400">(Optional, comma-separated)</span>
               </label>
               <input
+                id="cat-seo-keywords"
+                name="category_seo_keywords"
                 type="text"
-                value={selectedSeo.seo_keywords || ''}
-                onChange={(e) => onCategorySeoChange?.(selectedCategory.slug, 'seo_keywords', e.target.value)}
+                value={selectedSeo.seo_keywords ?? ''}
+                onChange={(e) => onCategorySeoChange(selectedCategory.slug, 'seo_keywords', e.target.value)}
+                autoComplete="off"
+                spellCheck={false}
+                enterKeyHint="next"
                 placeholder="e.g., rummy apps, new rummy apk, best rummy games"
-                className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2.5 text-sm dark:text-white focus:ring-2 focus:ring-blue-500 transition-all"
+                className="w-full min-h-[44px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3.5 py-2.5 text-base sm:text-sm text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-all"
               />
             </div>
 
             <div>
-              <div className="flex items-center justify-between mb-1">
-                <label className="text-xs font-semibold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
-                  <FileText className="w-3.5 h-3.5 text-blue-500" />
+              <div className="flex flex-wrap items-center justify-between gap-1 mb-1.5">
+                <label htmlFor="cat-seo-explanation" className="text-xs font-semibold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
+                  <FileText className="w-3.5 h-3.5 text-blue-500 shrink-0" />
                   Category Explanation / Guide
                 </label>
                 <span className="text-[11px] text-slate-400">
@@ -337,11 +395,15 @@ export const AdminCategoriesTab = React.memo(({
                 </span>
               </div>
               <textarea
+                id="cat-seo-explanation"
+                name="category_explanation"
                 rows={5}
-                value={selectedSeo.explanation || ''}
-                onChange={(e) => onCategorySeoChange?.(selectedCategory.slug, 'explanation', e.target.value)}
+                value={selectedSeo.explanation ?? ''}
+                onChange={(e) => onCategorySeoChange(selectedCategory.slug, 'explanation', e.target.value)}
+                autoComplete="off"
+                spellCheck
                 placeholder="Write a clear explanation about this category, what users can find here, safety checks, or tips (plain text paragraphs or simple HTML supported)..."
-                className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2.5 text-sm dark:text-white focus:ring-2 focus:ring-blue-500 transition-all resize-y leading-relaxed"
+                className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3.5 py-2.5 text-base sm:text-sm text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-all resize-y leading-relaxed"
               />
             </div>
 
@@ -367,7 +429,7 @@ export const AdminCategoriesTab = React.memo(({
           <button
             type="submit"
             disabled={saving}
-            className="w-full sm:w-auto px-6 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-xl transition-all flex items-center justify-center gap-2 shadow-sm disabled:opacity-50 cursor-pointer"
+            className="w-full sm:w-auto min-h-[46px] px-6 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-xl transition-all flex items-center justify-center gap-2 shadow-sm disabled:opacity-50 cursor-pointer"
           >
             {saving ? 'Saving...' : <><Save className="w-4 h-4" /> Save Categories &amp; SEO</>}
           </button>

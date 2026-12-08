@@ -5,6 +5,7 @@ import { db, isFirebaseReal } from '../lib/firebase';
 import { formatPageTitle, cleanSettingsMetaTitles } from '../lib/seoUtils';
 import { structureHtmlFragment } from '../lib/safeHtmlPublic';
 import { clearPrefetchedAppsCache } from '../lib/preloadHelper';
+import { sanitizeCategorySeoMap } from '../lib/categorySeo';
 
 const ADMIN_BYPASS_KEY = 'aistudio_preview_bypass_key';
 
@@ -267,8 +268,16 @@ export function useDataActions(
             ? Math.max(0.5, Math.min(30, Math.round(n * 10) / 10))
             : 1.2;
       }
+      if (normalizedData.category_seo !== undefined) {
+        normalizedData.category_seo = sanitizeCategorySeoMap(normalizedData.category_seo);
+      }
       mergedSettings = { ...mergedSettings, ...normalizedData };
       deltaFields = cleanSettingsMetaTitles(normalizedData);
+    } else if (section === 'category_seo') {
+      const cleanSeoMap = sanitizeCategorySeoMap(data);
+      sectionChanged = hasItemContentChanged((settings as any)?.category_seo, cleanSeoMap);
+      mergedSettings.category_seo = cleanSeoMap;
+      deltaFields = { category_seo: cleanSeoMap };
     } else if (section === 'banner_scroll_seconds') {
       const n = Number(data);
       const clamped = Number.isFinite(n) && n > 0 ? Math.max(0.5, Math.min(30, Math.round(n * 10) / 10)) : 1.2;
@@ -320,14 +329,14 @@ export function useDataActions(
           last_updated: now
         };
 
-        await setDoc(doc(db, 'store_data', 'settings'), payloadToSave, { merge: true });
+        await setDoc(doc(db, 'store_data', 'settings'), payloadToSave, { mergeFields: Object.keys(payloadToSave) });
         const publicPayload = { ...payloadToSave } as any;
         delete publicPayload.turnstile_secret_key;
         delete publicPayload.cloudinary_api_secret;
         delete publicPayload.gemini_api_key;
         const publicKeys = Object.keys(publicPayload).filter(k => k !== '_rest_admin_bypass' && k !== 'last_updated');
         if (publicKeys.length > 0) {
-          await setDoc(doc(db, 'store_data', 'public_settings'), publicPayload, { merge: true });
+          await setDoc(doc(db, 'store_data', 'public_settings'), publicPayload, { mergeFields: Object.keys(publicPayload) });
         }
         savedToFirestore = true;
       } catch (err: any) {
@@ -545,15 +554,16 @@ export function useDataActions(
         const { doc, setDoc } = await import('firebase/firestore');
         const deltaPayload = cleanSettingsMetaTitles({
           ...newSettings,
+          ...(newSettings.category_seo !== undefined ? { category_seo: sanitizeCategorySeoMap(newSettings.category_seo) } : {}),
           last_updated: now,
           _rest_admin_bypass: ADMIN_BYPASS_KEY
         });
-        await setDoc(doc(db, 'store_data', 'settings'), deltaPayload, { merge: true });
+        await setDoc(doc(db, 'store_data', 'settings'), deltaPayload, { mergeFields: Object.keys(deltaPayload) });
         const publicPayload = { ...deltaPayload } as any;
         delete publicPayload.turnstile_secret_key;
         delete publicPayload.cloudinary_api_secret;
         delete publicPayload.gemini_api_key;
-        await setDoc(doc(db, 'store_data', 'public_settings'), publicPayload, { merge: true });
+        await setDoc(doc(db, 'store_data', 'public_settings'), publicPayload, { mergeFields: Object.keys(publicPayload) });
         savedToFirestore = true;
       } catch (err: any) {
         console.warn("[useDataActions] Direct Firestore saveSettings notice:", err);

@@ -16,6 +16,7 @@ import { AdminWelcomeOverlay } from '../components/admin/AdminWelcomeOverlay';
 import { getAdminPath } from '../lib/utils';
 import { safeEncrypt, safeDecrypt } from '../lib/cryptoUtils';
 import { fetchAdminAppReviewCounts } from '../lib/communityFirebase';
+import { sanitizeCategorySeoMap } from '../lib/categorySeo';
 
 export default function AdminDashboard() {
   const { 
@@ -474,7 +475,7 @@ export default function AdminDashboard() {
                 setSaving(false);
               }
             }}
-            handleSaveCategories={(e) => { e.preventDefault(); handleSaveSettingsBase({ categories: categoriesList, category_seo: categorySeoMap }); }}
+            handleSaveCategories={(e) => { e.preventDefault(); handleSaveSettingsBase({ categories: categoriesList, category_seo: sanitizeCategorySeoMap(categorySeoMap) }); }}
             handleSaveQuickLinks={(e) => { e.preventDefault(); handleSaveSettingsBase({ quick_links: quickLinksList }); }}
             handleSaveWebsiteFaqs={(e) => { e.preventDefault(); handleSaveSettingsBase({ website_faqs: websiteFaqsList }); }}
             handleSaveDevelopers={(e) => { e.preventDefault(); handleSaveSettingsBase({ developers: developersList }); }}
@@ -535,6 +536,7 @@ export default function AdminDashboard() {
             }}
             handleAddCategory={handleAddCategory}
             handleRemoveCategory={handleRemoveCategory}
+            handleCategorySeoChange={handleCategorySeoChange}
             handleAddVideo={handleAddVideo}
             handleDeleteVideo={async (id: string) => {
               handleDeleteVideo(id);

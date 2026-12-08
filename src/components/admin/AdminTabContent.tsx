@@ -117,7 +117,7 @@ interface AdminTabContentProps {
   handleDeleteNews: (id: string) => void;
   handleAddCategory: () => void;
   handleRemoveCategory: (cat: string) => void;
-  handleCategorySeoChange?: (catNameOrSlug: string, field: any, value: string) => void;
+  handleCategorySeoChange: (catNameOrSlug: string, field: any, value: string) => void;
   handleAddVideo: () => void;
   handleDeleteVideo: (id: string) => void;
   handleVideosChange: (id: string, field: string, value: any) => void;
@@ -351,6 +351,7 @@ export const AdminTabContent = React.memo(({
             ...settings,
             banners: banners ?? settings.banners ?? [],
             categories: categoriesList ?? settings.categories ?? [],
+            category_seo: categorySeoMap ?? settings.category_seo ?? {},
             quick_links: quickLinksList ?? settings.quick_links ?? [],
             website_faqs: websiteFaqsList ?? settings.website_faqs ?? [],
             developers: developersList ?? settings.developers ?? []

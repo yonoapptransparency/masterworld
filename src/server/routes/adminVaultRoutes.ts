@@ -9,6 +9,7 @@ import { compileCanonicalApp, compileCanonicalNews, generateStaticDataFileCode, 
 import { generateAllSitemaps, generateRobotsTxt, generateWebManifestJson, buildEdgeRouteManifest } from '../../lib/sitemapGenerator';
 import { cleanSettingsMetaTitles } from '../../lib/seoUtils';
 import { structureHtmlFragment } from '../../lib/safeHtmlPublic';
+import { sanitizeCategorySeoMap } from '../../lib/categorySeo';
 import { syncServerAiStudioBrainFromSettings } from './communityRoutes';
 
 export const adminVaultRouter = Router();
@@ -450,15 +451,19 @@ adminVaultRouter.post('/api/v1/admin/app/delete', (req, res) => {
 });
 
 const normalizeBannerScrollInRecord = (record: Record<string, any>): Record<string, any> => {
-  if (!record || typeof record !== 'object' || record.banner_scroll_seconds === undefined) return record;
-  const n = Number(record.banner_scroll_seconds);
-  return {
-    ...record,
-    banner_scroll_seconds:
+  if (!record || typeof record !== 'object') return record;
+  const next: Record<string, any> = { ...record };
+  if (next.banner_scroll_seconds !== undefined) {
+    const n = Number(next.banner_scroll_seconds);
+    next.banner_scroll_seconds =
       Number.isFinite(n) && n > 0
         ? Math.max(0.5, Math.min(30, Math.round(n * 10) / 10))
-        : 1.2,
-  };
+        : 1.2;
+  }
+  if (next.category_seo !== undefined) {
+    next.category_seo = sanitizeCategorySeoMap(next.category_seo);
+  }
+  return next;
 };
 
 adminVaultRouter.post('/api/v1/admin/save-settings', (req, res) => {

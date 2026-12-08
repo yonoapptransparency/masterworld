@@ -1737,6 +1737,14 @@ async function verifyModulesAndLiveServer() {
       mergedManifest.categories.includes('new-viral-category') &&
       mergedSitemap.includes('/category/new-viral-category');
 
+    const adminDashboardSrc = fs.readFileSync(path.join(process.cwd(), 'src/pages/AdminDashboard.tsx'), 'utf8');
+    const adminTabContentSrc = fs.readFileSync(path.join(process.cwd(), 'src/components/admin/AdminTabContent.tsx'), 'utf8');
+    const useDataActionsSrc = fs.readFileSync(path.join(process.cwd(), 'src/hooks/useDataActions.ts'), 'utf8');
+    const adminCategorySeoEditorWired =
+      adminDashboardSrc.includes('handleCategorySeoChange={handleCategorySeoChange}') &&
+      adminTabContentSrc.includes('onCategorySeoChange={handleCategorySeoChange}') &&
+      useDataActionsSrc.includes('mergeFields: Object.keys(payloadToSave)');
+
     const parityPassed =
       coreIncludesCategorySeo &&
       tabsAlwaysNavigate &&
@@ -1745,13 +1753,14 @@ async function verifyModulesAndLiveServer() {
       appDetailsNoMidFlightAbort &&
       catalogSettingsHydrated &&
       githubSyncPreservesCategorySeo &&
-      adminCategoriesPropagated;
+      adminCategoriesPropagated &&
+      adminCategorySeoEditorWired;
 
     record(
       'HOME-DETAIL-SYNC-PARITY',
       'Homepage <-> AppDetail Transitions, Zero Schema Leak & Admin -> Public Category Push Integrity',
       parityPassed,
-      `CoreHasCategorySeo=${coreIncludesCategorySeo}, TabsAlwaysNavigate=${tabsAlwaysNavigate}, MetaRouteGuard=${metaGuardsCrossRouteSchemas}, HomeCleanCanonicalUrl=${homeNoPageMutation}, AppDetailNoAbort=${appDetailsNoMidFlightAbort}, CatalogSettingsHydrate=${catalogSettingsHydrated}, GitHubSyncCategorySeo=${githubSyncPreservesCategorySeo}, AdminCategoriesInManifest&Sitemap=${adminCategoriesPropagated}`
+      `CoreHasCategorySeo=${coreIncludesCategorySeo}, TabsAlwaysNavigate=${tabsAlwaysNavigate}, MetaRouteGuard=${metaGuardsCrossRouteSchemas}, HomeCleanCanonicalUrl=${homeNoPageMutation}, AppDetailNoAbort=${appDetailsNoMidFlightAbort}, CatalogSettingsHydrate=${catalogSettingsHydrated}, GitHubSyncCategorySeo=${githubSyncPreservesCategorySeo}, AdminCategoriesInManifest&Sitemap=${adminCategoriesPropagated}, AdminCatSeoWired=${adminCategorySeoEditorWired}`
     );
   } catch (err: any) {
     record('HOME-DETAIL-SYNC-PARITY', 'Homepage <-> AppDetail & Admin Sync Parity', false, `Failed: ${err?.message || err}`);
